@@ -151,6 +151,22 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await wm(page, 'teleport(-230, 90)'); await wm(page, 'setTime(0.45)')
   await wait(page, 4000)
   r.fpsForest = await fps(page)
+  const audio: Record<string, unknown> = {}
+  const at = (id: string) => places.find((p) => p.id === id)!
+  const spots: [string, string, number][] = [
+    ['forestDay', 'teleport(-230, 90)', 0.45],
+    ['beachDay', `teleport(${at('cove').x}, ${at('cove').z})`, 0.45],
+    ['peakDay', `teleport(${at('altar').x}, ${at('altar').z})`, 0.45],
+    ['forestNight', 'teleport(-230, 90)', 0.0],
+  ]
+  for (const [name, tp, t] of spots) {
+    await wm(page, tp); await wm(page, `setTime(${t})`); await wait(page, 2500)
+    audio[name] = await page.evaluate('window.__wm.audio()')
+  }
+  r.audio = audio
+  await page.keyboard.press('KeyN'); await wait(page, 200)
+  r.soundButtonAfterN = await page.textContent('#soundBtn')
+  await page.keyboard.press('KeyN')
   await page.screenshot({ path: `${out}/desktop-11-forest.png` })
   r.info = await state(page)
   r.errors = errors

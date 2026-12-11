@@ -134,6 +134,8 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     cam,
     update,
     get facing() { return facing },
+    get speed() { return Math.hypot(vel.x, vel.z) },
+    get grounded() { return grounded },
     cheer: () => oneShot('cheer', 2.2),
     hit(from: THREE.Vector3) {
       if (clock < busyUntil) return false

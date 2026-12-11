@@ -12,6 +12,7 @@ import { createPlaces } from './places'
 import { createMap } from './map'
 import { setupInput, setupJoystick, pollInput, input, setVirtualStick } from './input'
 import { places, heightAt, SPAWN } from './terrain'
+import { createAudio } from './audio'
 
 const DAY_SECONDS = 480 // one full day and night
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -48,6 +49,17 @@ const [rogue, fox, skel] = await Promise.all([rogueUrl, foxUrl, skelUrl].map((u)
 const player = createPlayer(rogue, camera)
 scene.add(player.root)
 const creatures = createCreatures(scene, fox, skel)
+const audio = createAudio()
+const soundBtn = document.getElementById('soundBtn')!
+function showSound() {
+  soundBtn.textContent = audio.muted ? 'Sound off' : 'Sound on'
+  soundBtn.setAttribute('aria-pressed', String(!audio.muted))
+}
+showSound()
+soundBtn.addEventListener('click', () => { audio.start(); audio.setMuted(!audio.muted); showSound() })
+// browsers only allow sound after a click or key press
+addEventListener('pointerdown', () => { if (started) audio.start() })
+addEventListener('keydown', () => { if (started) audio.start() })
 
 // ---- HUD --------------------------------------------------------------------
 
@@ -75,6 +87,7 @@ updateCounter()
 placesSys.onFound = (p, n) => {
   updateCounter()
   player.cheer()
+  audio.chime()
   showToast(p.name, `${p.blurb} (${n} of ${places.length})`)
   if (n === places.length) setTimeout(() => { $('ending').hidden = false }, 3500)
 }
@@ -144,6 +157,7 @@ setupInput(renderer.domElement, (code) => {
   if (code === 'Escape') setMap(false)
   if (code === 'KeyT') timeBoost = 0.25 // jump ahead a quarter day, quickly
   if (code === 'KeyH') setHelp(help.hidden === true)
+  if (code === 'KeyN') { audio.setMuted(!audio.muted); showSound() }
 })
 setupJoystick($('joy'), $('knob'))
 $('jumpBtn').addEventListener('pointerdown', (e) => { input.jump = true; e.stopPropagation() })
@@ -154,6 +168,7 @@ $('start').hidden = false
 $('start').addEventListener('click', () => {
   $('intro').hidden = true
   started = true
+  audio.start()
   showToast('Wildmere', 'Follow the dashed circles on the map. Something waits inside each one.', 5)
 })
 
@@ -184,8 +199,11 @@ function frame() {
   windUniforms.uTime.value = elapsed
 
   creatures.update(dt, elapsed, player.pos, night, (from) => {
-    if (player.hit(from)) showToast('Ouch!', 'The dead do not like visitors. Come back by day.', 2.5)
+    if (player.hit(from)) audio.thud(), showToast('Ouch!', 'The dead do not like visitors. Come back by day.', 2.5)
   })
+  let skNear = 0
+  for (const s of creatures.skels) if (s.obj.visible) skNear = Math.max(skNear, 1 - Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) / 25)
+  audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear })
   placesSys.update(player.pos.x, player.pos.z, night, elapsed)
   map.reveal(player.pos.x, player.pos.z)
   map.save(elapsed)
@@ -230,6 +248,7 @@ w.__wm = {
   jump: () => { input.jump = true },
   map: (open: boolean) => setMap(open),
   help: (open: boolean) => setHelp(open),
+  audio: () => audio.report(),
   reset: () => { placesSys.reset(); map.resetFog(); updateCounter() },
   places: places.map((p) => ({ id: p.id, x: p.x, z: p.z })),
   herds: creatures.herds.map((h) => ({ x: h.x, z: h.y })),
