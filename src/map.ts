@@ -1,6 +1,6 @@
 // The painted map: drawn once from the same terrain numbers as the 3D island,
 // then covered with parchment where you have not walked yet.
-import { HALF, SIZE, heightAt, biomeAt, places, type Biome, type Place } from './terrain'
+import { HALF, SIZE, heightAt, biomeAt, places, CAVE, type Biome, type Place } from './terrain'
 import { mulberry32 } from './noise'
 
 const PX = 512
@@ -64,7 +64,7 @@ export function createMap() {
   let lastSave = 0
 
   // each unfound place shows as a "rumour" circle somewhere around it
-  const rumours = places.map((p) => {
+  const rumours = [...places, CAVE].map((p) => {
     const r = mulberry32(p.id.charCodeAt(0) * 97 + p.id.length)
     const a = r() * Math.PI * 2, d = 20 + r() * 35
     return { id: p.id, x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: 75 }
@@ -104,8 +104,10 @@ export function createMap() {
 
   function drawMarkers(ctx: CanvasRenderingContext2D, scale: number, ox: number, oy: number, found: Set<string>, labels: boolean) {
     const P = (w: number) => toPx(w) * scale
+    const unlocked = places.every((p) => found.has(p.id))
     for (const r of rumours) {
       if (found.has(r.id)) continue
+      if (r.id === CAVE.id && !unlocked) continue // the seventh stays secret until the six are found
       ctx.save()
       ctx.setLineDash([6 * Math.max(scale, 0.6), 5 * Math.max(scale, 0.6)])
       ctx.strokeStyle = 'rgba(120, 60, 30, 0.85)'
@@ -121,7 +123,7 @@ export function createMap() {
       ctx.fillText('?', P(r.x) - ox, P(r.z) - oy)
       ctx.restore()
     }
-    for (const p of places) {
+    for (const p of [...places, CAVE]) {
       if (!found.has(p.id)) continue
       const x = P(p.x) - ox, y = P(p.z) - oy
       drawStar(ctx, x, y, 8 * Math.max(scale, 0.8))
@@ -212,7 +214,10 @@ export function createMap() {
 
   function resetFog() { explored.fill(0); fogDirty = true; localStorage.removeItem('wildmere.explored.v1') }
 
-  return { reveal, save, drawMini, drawFull, exploredShare, resetFog }
+  /** Which rumour circles the map would draw for this set of found places. */
+  const rumoursShown = (found: Set<string>) => rumours.filter((r) => !found.has(r.id) && (r.id !== CAVE.id || places.every((p) => found.has(p.id)))).map((r) => r.id)
+
+  return { reveal, save, drawMini, drawFull, exploredShare, resetFog, rumoursShown }
 }
 
 function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {

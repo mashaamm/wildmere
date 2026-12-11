@@ -193,3 +193,38 @@ export function onIsland(x: number, z: number) {
 
 /** A good spawn: on the meadow near the Moonwell, facing the lake. */
 export const SPAWN = { x: -20, z: 200 }
+
+// ---- the seventh place: a cave behind a waterfall on the western cliffs -------
+
+/** Where the falls drop: the foot of a tall cliff on the mountain's west side, found from the terrain. */
+function findFalls() {
+  const bx = -296, bz = -174, e = 6
+  const gx = heightAt(bx + e, bz) - heightAt(bx - e, bz)
+  const gz = heightAt(bx, bz + e) - heightAt(bx, bz - e)
+  const l = Math.hypot(gx, gz) || 1
+  const ux = gx / l, uz = gz / l // uphill, into the cliff
+  const base = heightAt(bx, bz)
+  // walk uphill until the ground starts to rise: that is the foot of the cliff
+  let d = 0
+  while (d < 30 && heightAt(bx + ux * d, bz + uz * d) < base + 1.5) d += 0.5
+  const footX = bx + ux * d, footZ = bz + uz * d
+  // then on up to the lip the water pours over
+  let t = 4
+  while (t < 30 && heightAt(footX + ux * t, footZ + uz * t) < base + 16) t += 0.5
+  return { footX, footZ, ux, uz, base, lipX: footX + ux * t, lipZ: footZ + uz * t, lipY: heightAt(footX + ux * t, footZ + uz * t) }
+}
+
+export const FALLS = findFalls()
+
+/** Hidden until the six are found; then it shows on the map and can be found like the others. */
+export const CAVE: Place = {
+  id: 'cave',
+  name: 'The Cave Behind the Falls',
+  blurb: 'A dry cave behind the water, where the last keeper left her lantern.',
+  // in front of the cave mouth, which sits 4.5 m to the side of the falling water
+  x: FALLS.footX - FALLS.ux * 3 - FALLS.uz * 4.5,
+  z: FALLS.footZ - FALLS.uz * 3 + FALLS.ux * 4.5,
+  y: FALLS.base,
+  flatten: 0,
+  range: 8,
+}

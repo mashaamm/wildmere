@@ -1,6 +1,6 @@
 // The six hidden places, built from simple shapes, and the logic that marks them found.
 import * as THREE from 'three'
-import { places, heightAt, type Place } from './terrain'
+import { places, heightAt, CAVE, type Place } from './terrain'
 import { mulberry32 } from './noise'
 
 const stone = new THREE.MeshLambertMaterial({ color: 0xa79e8e, flatShading: true })
@@ -199,7 +199,10 @@ export function createPlaces(scene: THREE.Scene) {
   const glows: Glow[] = []
   for (const p of places) scene.add(buildPlace(p, glows))
   const found = new Set<string>(JSON.parse(localStorage.getItem(STORE) ?? '[]'))
-  let onFound: (p: Place, count: number) => void = () => {}
+  let onFound: (p: Place) => void = () => {}
+  /** The cave opens once every one of the six is found. */
+  const unlocked = () => places.every((p) => found.has(p.id))
+  const sixFound = () => places.filter((p) => found.has(p.id)).length
 
   function update(px: number, pz: number, night: number, elapsed: number) {
     for (const g of glows) {
@@ -212,20 +215,23 @@ export function createPlaces(scene: THREE.Scene) {
       if (found.has(p.id)) continue
       if (Math.hypot(px - p.x, pz - p.z) < p.range) markFound(p.id)
     }
+    if (unlocked() && !found.has(CAVE.id) && Math.hypot(px - CAVE.x, pz - CAVE.z) < CAVE.range) markFound(CAVE.id)
   }
 
   function markFound(id: string) {
     if (found.has(id)) return
     found.add(id)
     localStorage.setItem(STORE, JSON.stringify([...found]))
-    onFound(places.find((p) => p.id === id)!, found.size)
+    onFound(id === CAVE.id ? CAVE : places.find((p) => p.id === id)!)
   }
 
   return {
     update,
     found,
     markFound,
-    set onFound(f: (p: Place, count: number) => void) { onFound = f },
+    unlocked,
+    sixFound,
+    set onFound(f: (p: Place) => void) { onFound = f },
     reset() { found.clear(); localStorage.removeItem(STORE) },
   }
 }

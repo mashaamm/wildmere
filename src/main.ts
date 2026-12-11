@@ -11,8 +11,10 @@ import { createCreatures } from './creatures'
 import { createPlaces } from './places'
 import { createMap } from './map'
 import { setupInput, setupJoystick, pollInput, input, setVirtualStick } from './input'
-import { places, heightAt, SPAWN } from './terrain'
+import { places, heightAt, SPAWN, CAVE, FALLS } from './terrain'
 import { createAudio } from './audio'
+import { createFalls } from './falls'
+import { PAGES } from './story'
 
 const DAY_SECONDS = 480 // one full day and night
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -42,6 +44,7 @@ scene.add(sea.mesh)
 const plants = buildPlants()
 scene.add(plants.group)
 const placesSys = createPlaces(scene)
+const falls = createFalls(scene)
 const map = createMap()
 
 const loader = new GLTFLoader()
@@ -80,16 +83,70 @@ function showToast(title: string, text: string, seconds = 4.5) {
 }
 
 function updateCounter() {
-  counter.innerHTML = `Places found <b>${placesSys.found.size}</b> / ${places.length}`
+  // the count goes to 7 only once the seventh place has opened
+  const total = places.length + (placesSys.unlocked() ? 1 : 0)
+  const n = placesSys.sixFound() + (placesSys.found.has(CAVE.id) ? 1 : 0)
+  counter.innerHTML = `Places found <b>${n}</b> / ${total}`
 }
 updateCounter()
 
-placesSys.onFound = (p, n) => {
+// ---- journal: one story page per found place, in story order ------------------
+
+const journal = $('journal'), journalBtn = $('journalBtn')
+const unread = new Set<string>()
+function renderJournal() {
+  const open = placesSys.unlocked()
+  const pages = PAGES.filter((p) => p.id !== CAVE.id || open)
+  const have = pages.filter((p) => placesSys.found.has(p.id)).length
+  $('journalNote').textContent = have ? `${have} of ${pages.length} pages written` : 'The pages are blank. Find a hidden place to fill one.'
+  $('pages').innerHTML = ''
+  pages.forEach((p, i) => {
+    const a = document.createElement('article')
+    const h = document.createElement('h4'), t = document.createElement('p')
+    const n = document.createElement('small')
+    n.textContent = `Page ${i + 1}`
+    h.append(n)
+    if (placesSys.found.has(p.id)) {
+      h.append(p.title)
+      t.textContent = p.text
+      if (unread.has(p.id)) a.classList.add('new')
+    } else {
+      h.append('Not yet written')
+      t.textContent = 'Find another hidden place to fill this page.'
+      a.classList.add('blank')
+    }
+    a.append(h, t)
+    $('pages').append(a)
+  })
+}
+function setJournal(openIt: boolean) {
+  journal.hidden = !openIt
+  journalBtn.setAttribute('aria-expanded', String(openIt))
+  if (openIt) {
+    renderJournal()
+    unread.clear()
+    journalBtn.classList.remove('fresh')
+    toast.classList.remove('show')
+  }
+}
+journalBtn.addEventListener('click', () => setJournal(journal.hidden === true))
+$('journalClose').addEventListener('click', () => setJournal(false))
+journal.addEventListener('click', (e) => { if (e.target === journal) setJournal(false) })
+
+placesSys.onFound = (p) => {
   updateCounter()
   player.cheer()
   audio.chime()
-  showToast(p.name, `${p.blurb} (${n} of ${places.length})`)
-  if (n === places.length) setTimeout(() => { $('ending').hidden = false }, 3500)
+  unread.add(p.id)
+  journalBtn.classList.add('fresh')
+  if (p.id === CAVE.id) {
+    $('finaleText').textContent = PAGES.find((pg) => pg.id === CAVE.id)!.text
+    setTimeout(() => { $('finale').hidden = false }, 2500)
+    return
+  }
+  const n = placesSys.sixFound()
+  showToast(p.name, `${p.blurb} A new page is in your journal. (${n} of ${places.length})`)
+  if (n === places.length) setTimeout(() => { audio.rumble(); $('ending').hidden = false }, 3500)
 }
 
 function clockLabel(t: number) {
@@ -132,6 +189,9 @@ function newGame() {
   player.teleport(SPAWN.x, SPAWN.z)
   time = 0.3
   $('ending').hidden = true
+  $('finale').hidden = true
+  unread.clear()
+  journalBtn.classList.remove('fresh')
   setHelp(false)
   showToast('A new journey', 'The map is blank again. Six places are waiting.', 4)
 }
@@ -151,10 +211,12 @@ newGameBtn.addEventListener('click', () => {
   }, 4000)
 })
 $('endingClose').addEventListener('click', () => { $('ending').hidden = true })
+$('finaleClose').addEventListener('click', () => { $('finale').hidden = true })
 
 setupInput(renderer.domElement, (code) => {
   if (code === 'KeyM') setMap(!bigmap.classList.contains('open'))
-  if (code === 'Escape') setMap(false)
+  if (code === 'Escape') { setMap(false); setJournal(false) }
+  if (code === 'KeyJ') setJournal(journal.hidden === true)
   if (code === 'KeyT') timeBoost = 0.25 // jump ahead a quarter day, quickly
   if (code === 'KeyH') setHelp(help.hidden === true)
   if (code === 'KeyN') { audio.setMuted(!audio.muted); showSound() }
@@ -203,7 +265,9 @@ function frame() {
   })
   let skNear = 0
   for (const s of creatures.skels) if (s.obj.visible) skNear = Math.max(skNear, 1 - Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) / 25)
-  audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear })
+  const fallsNear = Math.max(0, 1 - Math.hypot(FALLS.footX - player.pos.x, FALLS.footZ - player.pos.z) / 90)
+  audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear, falls: fallsNear })
+  falls.update(dt, elapsed, placesSys.unlocked(), night)
   placesSys.update(player.pos.x, player.pos.z, night, elapsed)
   map.reveal(player.pos.x, player.pos.z)
   map.save(elapsed)
@@ -241,7 +305,7 @@ w.__wm = {
   }),
   teleport: (x: number, z: number) => player.teleport(x, z),
   // turn the camera so it looks past the player towards (x, z)
-  face: (x: number, z: number) => { player.cam.yaw = Math.atan2(-(x - player.pos.x), -(z - player.pos.z)); player.cam.pitch = 0.22 },
+  face: (x: number, z: number, pitch = 0.22) => { player.cam.yaw = Math.atan2(-(x - player.pos.x), -(z - player.pos.z)); player.cam.pitch = pitch },
   setTime: (t: number) => { time = t },
   stick: (x: number, y: number) => setVirtualStick(x, y),
   look: (dx: number, dy: number) => { input.lookDX += dx; input.lookDY += dy },
@@ -250,6 +314,11 @@ w.__wm = {
   help: (open: boolean) => setHelp(open),
   audio: () => audio.report(),
   reset: () => { placesSys.reset(); map.resetFog(); updateCounter() },
+  journal: (openIt: boolean) => setJournal(openIt),
+  find: (id: string) => placesSys.markFound(id),
+  journalPages: () => [...document.querySelectorAll('#pages article')].map((a) => ({ title: a.querySelector('h4')!.textContent, written: !a.classList.contains('blank') })),
+  cave: () => ({ id: CAVE.id, x: +CAVE.x.toFixed(1), z: +CAVE.z.toFixed(1), unlocked: placesSys.unlocked(), found: placesSys.found.has(CAVE.id), onMap: map.rumoursShown(placesSys.found).includes(CAVE.id), ...falls.report() }),
+  fallsAt: { x: +FALLS.footX.toFixed(1), z: +FALLS.footZ.toFixed(1), ux: FALLS.ux, uz: FALLS.uz },
   places: places.map((p) => ({ id: p.id, x: p.x, z: p.z })),
   herds: creatures.herds.map((h) => ({ x: h.x, z: h.y })),
   animals: () => creatures.animals.slice(0, 60).map((a) => ({ k: a.kind, x: +a.pos.x.toFixed(1), z: +a.pos.z.toFixed(1), s: a.state })),

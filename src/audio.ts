@@ -1,5 +1,5 @@
 // All the island's sounds, made in code with Web Audio: no sound files.
-// Layers: wind, waves, birds by day, crickets and owls at night, footsteps, chimes, rattles.
+// Layers: wind, waves, the falls, birds by day, crickets and owls at night, footsteps, chimes, rattles.
 import { heightAt, biomeAt, type Biome } from './terrain'
 
 type Layer = { gain: GainNode; level: number }
@@ -65,6 +65,8 @@ export function createAudio() {
     const waves = loopNoise(ctx, 'lowpass', 700, 0.5)
     layers.wind = { gain: wind.gain, level: 0 }
     layers.waves = { gain: waves.gain, level: 0 }
+    const falls = loopNoise(ctx, 'bandpass', 1100, 0.4)
+    layers.falls = { gain: falls.gain, level: 0 }
     ;(layers.wind as Layer & { filter?: BiquadFilterNode }).filter = wind.filter
     layers.birds = { gain: ctx.createGain(), level: 0 }
     layers.night = { gain: ctx.createGain(), level: 0 }
@@ -152,7 +154,7 @@ export function createAudio() {
 
   // ---- per frame -------------------------------------------------------------------
 
-  function update(dt: number, s: { x: number; z: number; y: number; speed: number; grounded: boolean; night: number; skeletonNear: number }) {
+  function update(dt: number, s: { x: number; z: number; y: number; speed: number; grounded: boolean; night: number; skeletonNear: number; falls: number }) {
     if (!ctx) return
     const now = ctx.currentTime
     // how close the sea is: sample a ring around the player twice a second
@@ -170,6 +172,7 @@ export function createAudio() {
     const wf = (layers.wind as Layer & { filter?: BiquadFilterNode }).filter
     if (wf) wf.frequency.setTargetAtTime(380 + height * 4 + breathe * 200, now, 0.5)
     setLevel('waves', seaNear * (0.18 + 0.12 * Math.sin(now * 0.9)), 0.3)
+    setLevel('falls', s.falls * s.falls * 0.32, 0.3)
     const b = biomeAt(s.x, s.z)
     const green = b === 'forest' || b === 'meadow' ? 1 : b === 'swamp' ? 0.5 : 0.2
     setLevel('birds', (1 - s.night) * green)
@@ -202,6 +205,14 @@ export function createAudio() {
     burst(0.15, 'lowpass', 600, 0.25)
   }
 
+  /** The mountain shifting as the cave opens: a long low roll. */
+  function rumble() {
+    if (!ctx) return
+    tone(55, 3.5, 'sine', 0.4, master, 0, 38)
+    tone(82, 2.5, 'triangle', 0.15, master, 0.3, 50)
+    for (let i = 0; i < 6; i++) burst(0.6, 'lowpass', 240, 0.3, 1, i * 0.4)
+  }
+
   function jump() { burst(0.12, 'bandpass', 900, 0.06, 1) }
 
   function setMuted(m: boolean) {
@@ -211,7 +222,7 @@ export function createAudio() {
   }
 
   return {
-    start, update, chime, thud, jump, setMuted,
+    start, update, chime, thud, jump, rumble, setMuted,
     get muted() { return muted },
     report: () => ({
       running: ctx?.state === 'running',

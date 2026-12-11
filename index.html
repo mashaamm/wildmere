@@ -31,10 +31,10 @@
   #bigmap h3 { margin: 0 34px 8px 0; font-size: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   #bigmap h3 small { font-size: 13px; font-weight: normal; opacity: 0.75; }
   #bigmap .close { position: absolute; top: 8px; right: 10px; background: none; border: 0; font-size: 26px; color: var(--ink); line-height: 1; }
-  #intro, #ending { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 26, 14, 0.35), rgba(30, 18, 8, 0.75)); }
-  #intro .card, #ending .card { max-width: min(92vw, 480px); text-align: center; padding: 28px 30px; border-radius: 22px; }
-  #intro h1, #ending h1 { font-size: 52px; margin: 0 0 4px; font-weight: 500; letter-spacing: 0.04em; color: #ffe8b8; }
-  #intro p, #ending p { font-size: 16px; line-height: 1.5; margin: 10px 0; }
+  #intro, #ending, #finale { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 26, 14, 0.35), rgba(30, 18, 8, 0.75)); }
+  #intro .card, #ending .card, #finale .card { max-width: min(92vw, 480px); text-align: center; padding: 28px 30px; border-radius: 22px; }
+  #intro h1, #ending h1, #finale h1 { font-size: 52px; margin: 0 0 4px; font-weight: 500; letter-spacing: 0.04em; color: #ffe8b8; }
+  #intro p, #ending p, #finale p { font-size: 16px; line-height: 1.5; margin: 10px 0; }
   .keys { font-size: 14px; opacity: 0.9; line-height: 1.7; }
   .keys kbd { font-family: inherit; background: rgba(255, 240, 210, 0.18); padding: 1px 7px; border-radius: 5px; border: 1px solid rgba(255, 240, 210, 0.3); }
   .go { margin-top: 14px; padding: 12px 34px; font-size: 18px; background: var(--accent); color: #2a1808; border: 0; border-radius: 999px; font-weight: 600; }
@@ -48,7 +48,19 @@
   #jumpBtn { position: fixed; right: 24px; bottom: max(36px, env(safe-area-inset-bottom)); width: 76px; height: 76px; border-radius: 50%; z-index: 5; font-size: 15px; }
   #soundBtn { font-size: 15px; padding: 7px 14px; pointer-events: auto; }
   #soundBtn[aria-pressed="false"] { opacity: 0.65; }
-  #helpBtn { font-size: 15px; padding: 7px 14px; pointer-events: auto; }
+  #helpBtn, #journalBtn { font-size: 15px; padding: 7px 14px; pointer-events: auto; }
+  #journalBtn.fresh { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232, 160, 32, 0.55); }
+  #journal { position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(30, 20, 10, 0.55); backdrop-filter: blur(4px); }
+  #journal .book { position: relative; background: var(--paper); color: var(--ink); border-radius: 10px; box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5); width: min(92vw, 560px); max-height: 84vh; overflow-y: auto; padding: 22px 26px 18px; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
+  #journal h3 { margin: 0 34px 4px 0; font-size: 24px; font-weight: 600; }
+  #journal .sub { margin: 0 0 14px; font-size: 14px; opacity: 0.75; }
+  #journal article { border-top: 1px solid rgba(90, 50, 20, 0.2); padding: 12px 0 10px; }
+  #journal article h4 { margin: 0 0 4px; font-size: 17px; color: #6a3a14; }
+  #journal article h4 small { font-weight: normal; opacity: 0.65; font-size: 13px; margin-right: 6px; }
+  #journal article p { margin: 0; font-size: 15px; line-height: 1.55; }
+  #journal article.blank p { font-style: italic; opacity: 0.55; }
+  #journal article.new h4::after { content: 'new'; margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #2a1808; vertical-align: middle; }
+  #journal .close { position: absolute; top: 8px; right: 12px; background: none; border: 0; font-size: 26px; color: var(--ink); line-height: 1; }
   #help { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 50px); left: 12px; z-index: 6; width: min(330px, calc(100vw - 24px)); border-radius: 16px; padding: 14px 18px 12px; font-size: 14px; line-height: 1.45; background: rgba(50, 32, 18, 0.72); }
   #help h3 { margin: 0 0 8px; font-size: 18px; color: #ffe2a0; font-weight: 600; }
   #help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 10px; align-items: baseline; }
@@ -74,7 +86,8 @@
     .touch #credits { top: calc(max(12px, env(safe-area-inset-top)) + 158px); }
     #hud .pill { font-size: 13px; padding: 6px 11px; }
     #help { top: calc(max(12px, env(safe-area-inset-top)) + 196px); width: calc(100vw - 24px); font-size: 14px; }
-    #intro h1, #ending h1 { font-size: 40px; }
+    #intro h1, #ending h1, #finale h1 { font-size: 40px; }
+    #finale h1 { font-size: 32px; }
     #toast h2 { font-size: 21px; }
   }
 </style>
@@ -86,6 +99,7 @@
   <div class="pill" id="counter">Places found <b>0</b> / 6</div>
   <div class="pill" id="clock">Morning</div>
   <button class="pill" id="soundBtn" aria-pressed="true">Sound on</button>
+  <button class="pill" id="journalBtn" aria-controls="journal">Journal <span class="desk">(J)</span></button>
   <button class="pill" id="helpBtn" aria-expanded="false" aria-controls="help">Controls <span class="desk">(H)</span></button>
 </div>
 
@@ -99,6 +113,7 @@
     <dt>drag the mouse</dt><dd>Look around</dd>
     <dt>scroll</dt><dd>Zoom in and out</dd>
     <dt><kbd>M</kbd></dt><dd>Open or close the map</dd>
+    <dt><kbd>J</kbd></dt><dd>Open the journal</dd>
     <dt><kbd>T</kbd></dt><dd>Skip ahead in time</dd>
     <dt><kbd>N</kbd></dt><dd>Sound on or off</dd>
     <dt><kbd>H</kbd></dt><dd>Show or hide this panel</dd>
@@ -109,13 +124,23 @@
     <dt>Jump button</dt><dd>Jump</dd>
     <dt>drag with a finger</dt><dd>Look around</dd>
     <dt>Map button or the round map</dt><dd>Open the map</dd>
+    <dt>Journal button</dt><dd>Read the story so far</dd>
     <dt>Sound button</dt><dd>Sound on or off</dd>
   </dl>
-  <p>Walk into a dashed circle on the map to find a hidden place. Skeletons come out at night near the old tower.</p>
+  <p>Walk into a dashed circle on the map to find a hidden place. Each one adds a page to your journal. Skeletons come out at night near the old tower.</p>
   <button id="newGame" class="newgame">New game</button>
 </aside>
 <canvas id="mini" width="300" height="300" aria-label="Map of the area around you"></canvas>
 <button id="mapBtn" class="pill">Map <span class="desk">(M)</span></button>
+
+<div id="journal" role="dialog" aria-label="Journal" hidden>
+  <div class="book">
+    <button class="close" id="journalClose" aria-label="Close journal">&times;</button>
+    <h3>The keeper's journal</h3>
+    <p class="sub" id="journalNote"></p>
+    <div id="pages"></div>
+  </div>
+</div>
 
 <div id="toast" class="pill"><h2></h2><p></p></div>
 
@@ -150,7 +175,7 @@
   <div class="card pill" style="border-radius:22px">
     <h1>Wildmere</h1>
     <p>An island of old stones and quiet woods. Six places are hidden here. The map shows only rumours.</p>
-    <p class="keys desk"><kbd>W A S D</kbd> walk &nbsp; <kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump<br />drag to look &nbsp; scroll to zoom &nbsp; <kbd>M</kbd> map &nbsp; <kbd>T</kbd> skip time</p>
+    <p class="keys desk"><kbd>W A S D</kbd> walk &nbsp; <kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump<br />drag to look &nbsp; scroll to zoom &nbsp; <kbd>M</kbd> map &nbsp; <kbd>J</kbd> journal &nbsp; <kbd>T</kbd> skip time</p>
     <p class="keys phone">Left thumb walks, drag to look around. Push the stick all the way to run.</p>
     <div id="loading">Loading the island...</div>
     <button class="go" id="start" hidden>Begin</button>
@@ -160,8 +185,18 @@
 <div id="ending" hidden>
   <div class="card pill" style="border-radius:22px">
     <h1>All six found</h1>
-    <p>You have walked the whole of Wildmere's story. The island is yours to wander.</p>
-    <button class="go" id="endingClose">Keep exploring</button>
+    <p>The ground shakes. Far to the west, the falls roar louder.</p>
+    <p>Wildmere keeps one more secret. A new circle has appeared on your map.</p>
+    <button class="go" id="endingClose">Go and look</button>
+  </div>
+</div>
+
+<div id="finale" hidden>
+  <div class="card pill" style="border-radius:22px">
+    <h1>The Cave Behind the Falls</h1>
+    <p id="finaleText"></p>
+    <p>You found all seven. The island is yours to wander.</p>
+    <button class="go" id="finaleClose">Keep exploring</button>
   </div>
 </div>
 

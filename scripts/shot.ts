@@ -115,10 +115,24 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await wm(page, `face(${tower.x}, ${tower.z})`); await wait(page, 300)
   r.skeletonsAtNight = (await state(page)).creatures.skeletonsAwake
   await page.screenshot({ path: `${out}/desktop-9-skeletons.png` })
-  // each place: teleport next to it, check it is found
+  // the cave: sealed and off the map while the six are unfound
+  type Cave = { x: number; z: number; unlocked: boolean; found: boolean; onMap: boolean; sealed: boolean; insideVisible: boolean }
+  const fallsAt = (await page.evaluate('window.__wm.fallsAt')) as { x: number; z: number; ux: number; uz: number }
+  const standAtFalls = async (back: number, side = 4.5) => {
+    // stand back from the cave mouth (4.5 m to the side of the falls) and look at it
+    const mx = fallsAt.x - fallsAt.ux - fallsAt.uz * 4.5, mz = fallsAt.z - fallsAt.uz + fallsAt.ux * 4.5
+    await wm(page, `teleport(${mx - fallsAt.ux * back - fallsAt.uz * (side - 4.5)}, ${mz - fallsAt.uz * back + fallsAt.ux * (side - 4.5)})`)
+    await wm(page, `face(${mx}, ${mz}, 0.05)`)
+  }
   await wm(page, 'setTime(0.42)')
+  await standAtFalls(7); await wait(page, 2000)
+  r.caveWhileLocked = await page.evaluate('window.__wm.cave()') as Cave
+  await standAtFalls(13, 13); await wait(page, 1200)
+  await page.screenshot({ path: `${out}/desktop-12-falls-sealed.png` })
+  r.journalEmpty = await (async () => { await wm(page, 'journal(true)'); await wait(page, 200); const j = await page.evaluate('window.__wm.journalPages()'); await wm(page, 'journal(false)'); return j })()
+  // each place: teleport next to it, check it is found
   const order: string[] = []
-  for (const p of places) {
+  for (const [pi, p] of places.entries()) {
     // stand just inside the finding range, on the side facing the island centre, and look at it
     const a = Math.atan2(-p.z, -p.x)
     await wm(page, `teleport(${p.x + Math.cos(a) * 9}, ${p.z + Math.sin(a) * 9})`)
@@ -126,11 +140,42 @@ async function open(name: string, viewport: { width: number; height: number }, t
     await wait(page, 1800)
     order.push(...(await state(page)).found.filter((f) => !order.includes(f)))
     await page.screenshot({ path: `${out}/desktop-place-${p.id}.png` })
+    if (pi === 2) {
+      r.journalBtnHighlighted = await page.evaluate(() => document.getElementById('journalBtn')!.classList.contains('fresh'))
+      await page.keyboard.press('KeyJ'); await wait(page, 300)
+      r.journalAfterThree = await page.evaluate('window.__wm.journalPages()')
+      await page.screenshot({ path: `${out}/desktop-13-journal.png` })
+      await page.keyboard.press('KeyJ'); await wait(page, 200)
+      r.journalClosedAfterJ = !(await page.isVisible('#journal'))
+    }
   }
   r.foundAfterVisits = order
   await wait(page, 4000)
   r.endingVisible = await page.isVisible('#ending')
   await page.screenshot({ path: `${out}/desktop-10-ending.png` })
+  r.caveAfterSix = await page.evaluate('window.__wm.cave()') as Cave
+  r.counterAfterSix = await page.textContent('#counter')
+  await page.click('#endingClose')
+  await page.keyboard.press('KeyM'); await wait(page, 500)
+  await page.screenshot({ path: `${out}/desktop-14-map-cave-rumour.png` })
+  await page.keyboard.press('KeyM')
+  await standAtFalls(13, 13); await wait(page, 3500)
+  r.caveOpenBeforeVisit = await page.evaluate('window.__wm.cave()') as Cave
+  await page.screenshot({ path: `${out}/desktop-15-falls-open.png` })
+  await wm(page, 'setTime(0.9)'); await wait(page, 1500)
+  await page.screenshot({ path: `${out}/desktop-15b-falls-night.png` })
+  await wm(page, 'setTime(0.42)')
+  r.audioAtFalls = await page.evaluate('window.__wm.audio()')
+  await standAtFalls(7); await wait(page, 3500)
+  r.caveAfterVisit = await page.evaluate('window.__wm.cave()') as Cave
+  r.finaleVisible = await page.isVisible('#finale')
+  r.finaleText = await page.textContent('#finaleText')
+  r.counterAfterCave = await page.textContent('#counter')
+  await page.screenshot({ path: `${out}/desktop-16-finale.png` })
+  await page.click('#finaleClose')
+  await wm(page, 'journal(true)'); await wait(page, 200)
+  r.journalAll = ((await page.evaluate('window.__wm.journalPages()')) as { written: boolean }[]).filter((p) => p.written).length
+  await wm(page, 'journal(false)')
   await page.reload()
   await page.waitForFunction(() => (window as unknown as { __fps?: number }).__fps !== undefined, null, { timeout: 60000 })
   r.foundAfterReload = (await state(page)).found.length
@@ -138,11 +183,12 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await wm(page, 'start()')
   await page.keyboard.press('KeyH'); await wait(page, 200)
   await page.click('#newGame'); await wait(page, 200)
-  r.newGameAsksFirst = (await state(page)).found.length === 6 && (await page.textContent('#newGame'))!.includes('again')
+  r.newGameAsksFirst = (await state(page)).found.length === 7 && (await page.textContent('#newGame'))!.includes('again')
   await page.screenshot({ path: `${out}/desktop-10b-newgame-confirm.png` })
   await page.click('#newGame'); await wait(page, 600)
   const ng = await state(page)
   r.newGameReset = { found: ng.found.length, explored: ng.explored, counter: await page.textContent('#counter'), atSpawn: Math.hypot(ng.player.x + 20, ng.player.z - 200) < 1 }
+  r.caveAfterNewGame = await page.evaluate('window.__wm.cave()')
   // credits
   await page.click('#credits')
   r.credits = await page.textContent('#creditsPanel .card ul')
@@ -194,6 +240,12 @@ async function open(name: string, viewport: { width: number; height: number }, t
   r.joystickMoved = +Math.hypot(s1.player.x - s0.player.x, s1.player.z - s0.player.z).toFixed(2)
   await page.click('#mapBtn'); await wait(page, 500)
   await page.screenshot({ path: `${out}/phone-3-map.png` })
+  await page.click('#bigmap .close'); await wait(page, 200)
+  await wm(page, "find('moonwell')"); await wm(page, "find('watchtower')"); await wait(page, 300)
+  await page.click('#journalBtn'); await wait(page, 300)
+  r.journalOpen = await page.isVisible('#journal')
+  await page.screenshot({ path: `${out}/phone-4-journal.png` })
+  await page.click('#journalClose')
   r.fps = await fps(page)
   r.errors = errors
   report.phone = r
