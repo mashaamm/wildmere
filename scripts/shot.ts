@@ -43,6 +43,11 @@ async function open(name: string, viewport: { width: number; height: number }, t
   const { page, errors } = await open('desktop', { width: 1280, height: 800 }, false)
   const r: Record<string, unknown> = {}
   await page.screenshot({ path: `${out}/desktop-1-spawn.png` })
+  await page.keyboard.press('KeyH'); await wait(page, 300)
+  r.helpOpenAfterH = await page.isVisible('#help')
+  await page.screenshot({ path: `${out}/desktop-1b-controls.png` })
+  await page.keyboard.press('KeyH'); await wait(page, 200)
+  r.helpClosedAfterH = !(await page.isVisible('#help'))
   const s0 = await state(page)
   // walk forward with keys, then run
   await page.keyboard.down('KeyW'); await wait(page, 2000); await page.keyboard.up('KeyW')
@@ -151,6 +156,10 @@ async function open(name: string, viewport: { width: number; height: number }, t
   const { page, errors } = await open('phone', { width: 390, height: 844 }, true)
   const r: Record<string, unknown> = {}
   await page.screenshot({ path: `${out}/phone-1-spawn.png` })
+  await page.click('#helpBtn'); await wait(page, 300)
+  r.helpOpen = await page.isVisible('#help')
+  await page.screenshot({ path: `${out}/phone-1b-controls.png` })
+  await page.click('#helpClose'); await wait(page, 200)
   const s0 = await state(page)
   const joy = await page.locator('#joy').boundingBox()
   const cx = joy!.x + joy!.width / 2, cy = joy!.y + joy!.height / 2

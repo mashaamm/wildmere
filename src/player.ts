@@ -4,7 +4,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { heightAt, onIsland, SPAWN } from './terrain'
 import { input } from './input'
 
-const WALK = 3.2, RUN = 7.5, GRAVITY = 24, JUMP = 8.5
+const WALK = 5.5, RUN = 12, GRAVITY = 24, JUMP = 8.5
 const MAX_WADE = 1.3 // deepest water you can walk into
 
 export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
@@ -102,10 +102,11 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     if (!busy) {
       const hs = Math.hypot(vel.x, vel.z)
       if (!grounded) fade(actions.jump, 0.1)
-      else if (hs > 5) fade(actions.run)
+      else if (hs > (WALK + RUN) / 2) fade(actions.run)
       else if (hs > 0.4) fade(actions.walk)
       else fade(actions.idle, 0.3)
-      actions.walk.timeScale = THREE.MathUtils.clamp(hs / WALK, 0.6, 1.4)
+      actions.walk.timeScale = THREE.MathUtils.clamp(hs / WALK, 0.6, 1.5)
+      actions.run.timeScale = THREE.MathUtils.clamp(hs / 9, 0.8, 1.4)
     } else if (clock >= busyUntil - 0.05) fade(actions.idle, 0.3)
     mixer.update(dt)
 

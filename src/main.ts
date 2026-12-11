@@ -100,12 +100,21 @@ mini.addEventListener('click', () => setMap(true))
 bigmap.addEventListener('click', (e) => { if (e.target === bigmap || (e.target as HTMLElement).classList.contains('close')) setMap(false) })
 $('credits').addEventListener('click', () => $('creditsPanel').classList.add('open'))
 $('creditsClose').addEventListener('click', () => $('creditsPanel').classList.remove('open'))
+const help = $('help'), helpBtn = $('helpBtn')
+function setHelp(open: boolean) {
+  help.hidden = !open
+  if (open) toast.classList.remove('show')
+  helpBtn.setAttribute('aria-expanded', String(open))
+}
+helpBtn.addEventListener('click', () => setHelp(help.hidden === true))
+$('helpClose').addEventListener('click', () => setHelp(false))
 $('endingClose').addEventListener('click', () => { $('ending').hidden = true })
 
 setupInput(renderer.domElement, (code) => {
   if (code === 'KeyM') setMap(!bigmap.classList.contains('open'))
   if (code === 'Escape') setMap(false)
   if (code === 'KeyT') timeBoost = 0.25 // jump ahead a quarter day, quickly
+  if (code === 'KeyH') setHelp(help.hidden === true)
 })
 setupJoystick($('joy'), $('knob'))
 $('jumpBtn').addEventListener('pointerdown', (e) => { input.jump = true; e.stopPropagation() })
@@ -191,6 +200,7 @@ w.__wm = {
   look: (dx: number, dy: number) => { input.lookDX += dx; input.lookDY += dy },
   jump: () => { input.jump = true },
   map: (open: boolean) => setMap(open),
+  help: (open: boolean) => setHelp(open),
   reset: () => { placesSys.reset(); map.resetFog(); updateCounter() },
   places: places.map((p) => ({ id: p.id, x: p.x, z: p.z })),
   herds: creatures.herds.map((h) => ({ x: h.x, z: h.y })),
