@@ -136,6 +136,13 @@ async function open(name: string, viewport: { width: number; height: number }, t
   r.foundAfterReload = (await state(page)).found.length
   r.counterText = await page.textContent('#counter')
   await wm(page, 'start()')
+  await page.keyboard.press('KeyH'); await wait(page, 200)
+  await page.click('#newGame'); await wait(page, 200)
+  r.newGameAsksFirst = (await state(page)).found.length === 6 && (await page.textContent('#newGame'))!.includes('again')
+  await page.screenshot({ path: `${out}/desktop-10b-newgame-confirm.png` })
+  await page.click('#newGame'); await wait(page, 600)
+  const ng = await state(page)
+  r.newGameReset = { found: ng.found.length, explored: ng.explored, counter: await page.textContent('#counter'), atSpawn: Math.hypot(ng.player.x + 20, ng.player.z - 200) < 1 }
   // credits
   await page.click('#credits')
   r.credits = await page.textContent('#creditsPanel .card ul')

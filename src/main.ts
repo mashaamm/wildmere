@@ -11,7 +11,7 @@ import { createCreatures } from './creatures'
 import { createPlaces } from './places'
 import { createMap } from './map'
 import { setupInput, setupJoystick, pollInput, input, setVirtualStick } from './input'
-import { places, heightAt } from './terrain'
+import { places, heightAt, SPAWN } from './terrain'
 
 const DAY_SECONDS = 480 // one full day and night
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -108,6 +108,35 @@ function setHelp(open: boolean) {
 }
 helpBtn.addEventListener('click', () => setHelp(help.hidden === true))
 $('helpClose').addEventListener('click', () => setHelp(false))
+
+// New game: asks for a second tap first, so a stray click cannot wipe progress
+const newGameBtn = $('newGame')
+let confirmTimer = 0
+function newGame() {
+  placesSys.reset()
+  map.resetFog()
+  updateCounter()
+  player.teleport(SPAWN.x, SPAWN.z)
+  time = 0.3
+  $('ending').hidden = true
+  setHelp(false)
+  showToast('A new journey', 'The map is blank again. Six places are waiting.', 4)
+}
+newGameBtn.addEventListener('click', () => {
+  if (newGameBtn.classList.contains('confirm')) {
+    clearTimeout(confirmTimer)
+    newGameBtn.classList.remove('confirm')
+    newGameBtn.textContent = 'New game'
+    newGame()
+    return
+  }
+  newGameBtn.classList.add('confirm')
+  newGameBtn.textContent = 'Tap again to wipe your progress'
+  confirmTimer = window.setTimeout(() => {
+    newGameBtn.classList.remove('confirm')
+    newGameBtn.textContent = 'New game'
+  }, 4000)
+})
 $('endingClose').addEventListener('click', () => { $('ending').hidden = true })
 
 setupInput(renderer.domElement, (code) => {

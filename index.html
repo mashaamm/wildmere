@@ -55,6 +55,8 @@
   #help p { margin: 0; font-size: 13px; opacity: 0.85; }
   #help kbd { font-family: inherit; background: rgba(255, 240, 210, 0.18); padding: 0 6px; border-radius: 5px; border: 1px solid rgba(255, 240, 210, 0.3); font-size: 13px; }
   .touch #help dl.desk, body:not(.touch) #help dl.phone { display: none; }
+  #help .newgame { margin-top: 12px; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(255, 226, 160, 0.6); background: rgba(255, 240, 210, 0.12); font-size: 14px; }
+  #help .newgame.confirm { background: #c0563a; border-color: #c0563a; color: #fff8ec; }
   #help .close { position: absolute; top: 6px; right: 10px; background: none; border: 0; font-size: 22px; line-height: 1; }
   #credits { position: fixed; bottom: 8px; right: 10px; z-index: 4; font-size: 12px; padding: 4px 10px; opacity: 0.8; }
   .touch #credits { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 196px); }
@@ -105,6 +107,7 @@
     <dt>Map button or the round map</dt><dd>Open the map</dd>
   </dl>
   <p>Walk into a dashed circle on the map to find a hidden place. Skeletons come out at night near the old tower.</p>
+  <button id="newGame" class="newgame">New game</button>
 </aside>
 <canvas id="mini" width="300" height="300" aria-label="Map of the area around you"></canvas>
 <button id="mapBtn" class="pill">Map <span class="desk">(M)</span></button>
