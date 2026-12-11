@@ -1,0 +1,9 @@
+Fox.glb, from the Khronos glTF Sample Assets
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox
+
+Model: PixelMannen, Creative Commons Zero v1.0 Universal (CC0)
+Rigging and animation: tomkranis, Creative Commons Attribution 4.0 International (CC BY 4.0)
+glTF conversion: @AsoboStudio and @scurest, Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Credit is required for the CC BY parts; Wildmere shows it in its Credits panel.
