@@ -216,7 +216,7 @@ function findFalls() {
 
 export const FALLS = findFalls()
 
-/** Hidden until the six are found; then it shows on the map and can be found like the others. */
+/** Hidden until the six are found; then it shows on the map, and walking in through its mouth finds it. */
 export const CAVE: Place = {
   id: 'cave',
   name: 'The Cave Behind the Falls',
@@ -227,4 +227,12 @@ export const CAVE: Place = {
   y: FALLS.base,
   flatten: 0,
   range: 8,
+}
+
+/** The cave mouth on the cliff (4.5 m beside the water), and which way is out of the cliff. */
+export const MOUTH = {
+  x: FALLS.footX - FALLS.ux * 1 - FALLS.uz * 4.5,
+  z: FALLS.footZ - FALLS.uz * 1 + FALLS.ux * 4.5,
+  outX: -FALLS.ux,
+  outZ: -FALLS.uz,
 }

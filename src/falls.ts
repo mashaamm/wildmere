@@ -7,7 +7,7 @@ const F = FALLS
 const rock = new THREE.MeshLambertMaterial({ color: 0x80786c, flatShading: true })
 
 /** Scrolling streaks drawn once on a canvas, so the falling water moves without a shader. */
-function streakTexture() {
+export function streakTexture() {
   const c = document.createElement('canvas')
   c.width = 64; c.height = 256
   const ctx = c.getContext('2d')!

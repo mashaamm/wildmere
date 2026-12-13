@@ -6,6 +6,10 @@ import { input } from './input'
 
 const WALK = 5.5, RUN = 12, GRAVITY = 24, JUMP = 8.5
 const MAX_WADE = 1.3 // deepest water you can walk into
+const EYE = 1.55 // eye height when seeing through the traveller's eyes
+
+/** An enclosed room with a flat floor: inside one you see through the traveller's eyes. */
+export type Room = { floor: number; inside(x: number, z: number): boolean }
 
 export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
   const root = new THREE.Group()
@@ -48,6 +52,8 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
   const cam = { yaw: Math.PI * 0.85, pitch: 0.32, dist: 8 }
   const push = new THREE.Vector3()
   let clock = 0
+  let room: Room | null = null
+  const groundAt = (x: number, z: number) => (room ? room.floor : heightAt(x, z))
 
   const fwd = new THREE.Vector3(), right = new THREE.Vector3(), want = new THREE.Vector3()
 
@@ -55,7 +61,7 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     clock += dt
     // camera turning
     cam.yaw -= input.lookDX * 0.005
-    cam.pitch = THREE.MathUtils.clamp(cam.pitch + input.lookDY * 0.004, -0.15, 1.2)
+    cam.pitch = THREE.MathUtils.clamp(cam.pitch + input.lookDY * 0.004, room ? -1.2 : -0.15, 1.2)
     cam.dist = THREE.MathUtils.clamp(cam.dist + input.zoom * 0.8, 3.5, 22)
     input.lookDX = 0; input.lookDY = 0; input.zoom = 0
 
@@ -74,18 +80,26 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     push.multiplyScalar(Math.exp(-6 * dt))
 
     const nx = pos.x + vel.x * dt, nz = pos.z + vel.z * dt
-    const ground = heightAt(nx, nz)
-    const here = heightAt(pos.x, pos.z)
-    const tooDeep = ground < -MAX_WADE
-    const tooSteep = grounded && (ground - here) / Math.max(Math.hypot(vel.x, vel.z) * dt, 1e-4) > 2.4 && ground > here + 0.05
-    if (onIsland(nx, nz) && !tooDeep && !tooSteep) { pos.x = nx; pos.z = nz }
-    else { vel.x *= 0.2; vel.z *= 0.2 }
+    if (room) {
+      // slide along the walls: try the full step, then each axis on its own
+      if (room.inside(nx, nz)) { pos.x = nx; pos.z = nz }
+      else if (room.inside(nx, pos.z)) { pos.x = nx; vel.z *= 0.2 }
+      else if (room.inside(pos.x, nz)) { pos.z = nz; vel.x *= 0.2 }
+      else { vel.x *= 0.2; vel.z *= 0.2 }
+    } else {
+      const ground = heightAt(nx, nz)
+      const here = heightAt(pos.x, pos.z)
+      const tooDeep = ground < -MAX_WADE
+      const tooSteep = grounded && (ground - here) / Math.max(Math.hypot(vel.x, vel.z) * dt, 1e-4) > 2.4 && ground > here + 0.05
+      if (onIsland(nx, nz) && !tooDeep && !tooSteep) { pos.x = nx; pos.z = nz }
+      else { vel.x *= 0.2; vel.z *= 0.2 }
+    }
 
     if (input.jump && grounded && !busy) { vy = JUMP; grounded = false }
     input.jump = false
     vy -= GRAVITY * dt
     pos.y += vy * dt
-    const floor = heightAt(pos.x, pos.z)
+    const floor = groundAt(pos.x, pos.z)
     if (pos.y <= floor) { pos.y = floor; vy = 0; grounded = true }
     else if (pos.y > floor + 0.3) grounded = false
 
@@ -110,6 +124,14 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     } else if (clock >= busyUntil - 0.05) fade(actions.idle, 0.3)
     mixer.update(dt)
 
+    if (room) {
+      // through the traveller's eyes: the camera is the head, and W walks where you look
+      const eye = pos.y + EYE + (grounded ? Math.sin(clock * 9) * Math.min(Math.hypot(vel.x, vel.z), 6) * 0.006 : 0)
+      const cp = Math.cos(cam.pitch)
+      camera.position.set(pos.x, eye, pos.z)
+      camera.lookAt(pos.x - Math.sin(cam.yaw) * cp, eye - Math.sin(cam.pitch), pos.z - Math.cos(cam.yaw) * cp)
+      return
+    }
     // camera: orbit behind, never under the ground
     const head = pos.y + 1.5
     const cx = pos.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist
@@ -136,6 +158,16 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
     get facing() { return facing },
     get speed() { return Math.hypot(vel.x, vel.z) },
     get grounded() { return grounded },
+    get inRoom() { return room !== null },
+    /** Step into a room at (x, z), looking along yaw, and switch to the traveller's eyes. */
+    enterRoom(r: Room, x: number, z: number, yaw: number) {
+      room = r
+      pos.set(x, r.floor, z)
+      vel.set(0, 0, 0); push.set(0, 0, 0); vy = 0
+      cam.yaw = yaw; cam.pitch = 0.05
+      facing = yaw + Math.PI
+      model.visible = false
+    },
     cheer: () => oneShot('cheer', 2.2),
     hit(from: THREE.Vector3) {
       if (clock < busyUntil) return false
@@ -144,7 +176,11 @@ export function createPlayer(gltf: GLTF, camera: THREE.PerspectiveCamera) {
       oneShot('hit', 0.6)
       return true
     },
-    teleport(x: number, z: number) {
+    /** Back to the open island (leaves any room) at (x, z), the camera behind, looking along yaw. */
+    teleport(x: number, z: number, yaw?: number) {
+      room = null
+      model.visible = true
+      if (yaw !== undefined) { cam.yaw = yaw; cam.pitch = 0.25; facing = yaw + Math.PI }
       pos.set(x, heightAt(x, z), z)
       vel.set(0, 0, 0); push.set(0, 0, 0)
     },

@@ -145,16 +145,16 @@ export function createAudio() {
     sea: ['lowpass', 400, 1, 0.2],
   }
 
-  function footstep(x: number, z: number) {
+  function footstep(x: number, z: number, indoors: boolean) {
     const h = heightAt(x, z)
-    const b: Biome = h < 0 ? 'sea' : biomeAt(x, z, h)
+    const b: Biome = indoors ? 'rock' : h < 0 ? 'sea' : biomeAt(x, z, h)
     const [type, freq, q, vol] = STEP[b]
     burst(b === 'snow' ? 0.12 : 0.08, type, freq * (0.9 + Math.random() * 0.2), vol, q)
   }
 
   // ---- per frame -------------------------------------------------------------------
 
-  function update(dt: number, s: { x: number; z: number; y: number; speed: number; grounded: boolean; night: number; skeletonNear: number; falls: number }) {
+  function update(dt: number, s: { x: number; z: number; y: number; speed: number; grounded: boolean; night: number; skeletonNear: number; falls: number; indoors: boolean }) {
     if (!ctx) return
     const now = ctx.currentTime
     // how close the sea is: sample a ring around the player twice a second
@@ -166,17 +166,18 @@ export function createAudio() {
         for (let a = 0; a < 8; a++) if (heightAt(s.x + Math.cos(a * 0.785) * r, s.z + Math.sin(a * 0.785) * r) < 0) wet += (100 - r) / 100
       seaNear = Math.min(1, wet / 5)
     }
-    const height = Math.max(0, s.y)
+    const height = s.indoors ? 0 : Math.max(0, s.y)
+    const out = s.indoors ? 0.12 : 1 // rock walls muffle the outside
     const breathe = 0.75 + 0.25 * Math.sin(now * 0.4) * Math.sin(now * 0.13)
-    setLevel('wind', (0.06 + Math.min(height / 120, 1) * 0.3) * breathe)
+    setLevel('wind', (0.06 + Math.min(height / 120, 1) * 0.3) * breathe * out)
     const wf = (layers.wind as Layer & { filter?: BiquadFilterNode }).filter
     if (wf) wf.frequency.setTargetAtTime(380 + height * 4 + breathe * 200, now, 0.5)
-    setLevel('waves', seaNear * (0.18 + 0.12 * Math.sin(now * 0.9)), 0.3)
-    setLevel('falls', s.falls * s.falls * 0.32, 0.3)
+    setLevel('waves', seaNear * (0.18 + 0.12 * Math.sin(now * 0.9)) * out, 0.3)
+    setLevel('falls', s.indoors ? 0.14 : s.falls * s.falls * 0.32, 0.3)
     const b = biomeAt(s.x, s.z)
     const green = b === 'forest' || b === 'meadow' ? 1 : b === 'swamp' ? 0.5 : 0.2
-    setLevel('birds', (1 - s.night) * green)
-    setLevel('night', s.night)
+    setLevel('birds', (1 - s.night) * green * out)
+    setLevel('night', s.night * out)
 
     if (s.night < 0.5 && now > nextBird) { nextBird = now + 1 + Math.random() * 4 / Math.max(green, 0.2); bird() }
     if (s.night > 0.5 && now > nextCricket) { nextCricket = now + 0.25 + Math.random() * 0.6; crickets() }
@@ -188,7 +189,7 @@ export function createAudio() {
     // footsteps: one every half stride
     if (s.grounded && s.speed > 0.5) {
       stepPhase += dt * (1.4 + s.speed * 0.32)
-      if (stepPhase > 1) { stepPhase -= 1; footstep(s.x, s.z) }
+      if (stepPhase > 1) { stepPhase -= 1; footstep(s.x, s.z, s.indoors) }
     } else stepPhase = 0.8
   }
 

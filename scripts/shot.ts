@@ -116,8 +116,17 @@ async function open(name: string, viewport: { width: number; height: number }, t
   r.skeletonsAtNight = (await state(page)).creatures.skeletonsAwake
   await page.screenshot({ path: `${out}/desktop-9-skeletons.png` })
   // the cave: sealed and off the map while the six are unfound
-  type Cave = { x: number; z: number; unlocked: boolean; found: boolean; onMap: boolean; sealed: boolean; insideVisible: boolean }
+  type Cave = { inside: boolean; x: number; z: number; unlocked: boolean; found: boolean; onMap: boolean; sealed: boolean; insideVisible: boolean }
   const fallsAt = (await page.evaluate('window.__wm.fallsAt')) as { x: number; z: number; ux: number; uz: number }
+  const inside = async () => ((await page.evaluate('window.__wm.cave()')) as Cave).inside
+  /** Hold W until the traveller is inside (or outside) the cave, up to a limit; returns the ms it took. */
+  const walkUntil = async (wantInside: boolean, limit: number) => {
+    const t0 = Date.now()
+    await page.keyboard.down('KeyW')
+    while ((await inside()) !== wantInside && Date.now() - t0 < limit) await wait(page, 100)
+    await page.keyboard.up('KeyW')
+    return Date.now() - t0
+  }
   const standAtFalls = async (back: number, side = 4.5) => {
     // stand back from the cave mouth (4.5 m to the side of the falls) and look at it
     const mx = fallsAt.x - fallsAt.ux - fallsAt.uz * 4.5, mz = fallsAt.z - fallsAt.uz + fallsAt.ux * 4.5
@@ -125,7 +134,8 @@ async function open(name: string, viewport: { width: number; height: number }, t
     await wm(page, `face(${mx}, ${mz}, 0.05)`)
   }
   await wm(page, 'setTime(0.42)')
-  await standAtFalls(7); await wait(page, 2000)
+  await standAtFalls(7); await wait(page, 500)
+  await walkUntil(true, 3000) // walking into the sealed mouth must not take you in
   r.caveWhileLocked = await page.evaluate('window.__wm.cave()') as Cave
   await standAtFalls(13, 13); await wait(page, 1200)
   await page.screenshot({ path: `${out}/desktop-12-falls-sealed.png` })
@@ -166,8 +176,29 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await page.screenshot({ path: `${out}/desktop-15b-falls-night.png` })
   await wm(page, 'setTime(0.42)')
   r.audioAtFalls = await page.evaluate('window.__wm.audio()')
-  await standAtFalls(7); await wait(page, 3500)
+  // walk in through the mouth: the view becomes the traveller's eyes
+  await standAtFalls(7); await wait(page, 500)
+  r.walkInMs = await walkUntil(true, 5000)
+  await wait(page, 900)
   r.caveAfterVisit = await page.evaluate('window.__wm.cave()') as Cave
+  r.inCave = await page.evaluate('window.__wm.caveLocal()')
+  r.finaleWhileInside = await page.isVisible('#finale')
+  const cs = (await page.evaluate("window.__wm.caveSpots()")) as Record<string, { x: number; z: number }>
+  await wm(page, `face(${cs.writing.x}, ${cs.writing.z}, 0)`); await wait(page, 600)
+  await page.screenshot({ path: `${out}/desktop-16a-cave-inside.png` })
+  // run at a wall: you stay in the room
+  await wm(page, `face(${cs.crystals.x}, ${cs.crystals.z}, 0)`)
+  await page.keyboard.down('ShiftLeft'); await walkUntil(false, 3000); await page.keyboard.up('ShiftLeft')
+  r.stillInsideAfterWall = await inside()
+  // turn to the opening, see it, walk out
+  await wm(page, `face(${cs.centre.x}, ${cs.centre.z}, 0)`)
+  await page.keyboard.down('KeyW'); await wait(page, 1500); await page.keyboard.up('KeyW')
+  await wm(page, `face(${cs.exit.x}, ${cs.exit.z}, 0)`); await wait(page, 600)
+  await page.screenshot({ path: `${out}/desktop-16b-cave-exit.png` })
+  r.walkOutMs = await walkUntil(false, 8000)
+  await wait(page, 1800)
+  const so = await state(page)
+  r.afterExit = { inside: await inside(), feetOnGround: Math.abs(so.player.y - so.player.ground) < 0.05, camAbovePlayer: +(so.camera.y - so.player.y).toFixed(2) }
   r.finaleVisible = await page.isVisible('#finale')
   r.finaleText = await page.textContent('#finaleText')
   r.counterAfterCave = await page.textContent('#counter')

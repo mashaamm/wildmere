@@ -11,9 +11,10 @@ import { createCreatures } from './creatures'
 import { createPlaces } from './places'
 import { createMap } from './map'
 import { setupInput, setupJoystick, pollInput, input, setVirtualStick } from './input'
-import { places, heightAt, SPAWN, CAVE, FALLS } from './terrain'
+import { places, heightAt, SPAWN, CAVE, FALLS, MOUTH } from './terrain'
 import { createAudio } from './audio'
 import { createFalls } from './falls'
+import { createCaveRoom } from './cave'
 import { PAGES } from './story'
 
 const DAY_SECONDS = 480 // one full day and night
@@ -45,6 +46,7 @@ const plants = buildPlants()
 scene.add(plants.group)
 const placesSys = createPlaces(scene)
 const falls = createFalls(scene)
+const caveRoom = createCaveRoom(scene)
 const map = createMap()
 
 const loader = new GLTFLoader()
@@ -89,6 +91,41 @@ function updateCounter() {
   counter.innerHTML = `Places found <b>${n}</b> / ${total}`
 }
 updateCounter()
+
+// ---- the cave: walk in through the mouth, see through the traveller's eyes, walk out again
+
+let finalePending = false
+let moving = false // a fade is running
+const fadeEl = $('fade')
+function fadeThen(fn: () => void) {
+  moving = true
+  fadeEl.classList.add('on')
+  setTimeout(() => {
+    fn()
+    fadeEl.classList.remove('on')
+    setTimeout(() => { moving = false }, 450)
+  }, 420)
+}
+function enterCave() {
+  fadeThen(() => {
+    const e = caveRoom.entry()
+    player.enterRoom(caveRoom, e.x, e.z, e.yaw)
+    if (!placesSys.found.has(CAVE.id)) placesSys.markFound(CAVE.id)
+  })
+}
+function leaveCave() {
+  fadeThen(() => {
+    // out in front of the mouth, facing away from the cliff, far enough that the camera behind stays clear of the rock
+    player.teleport(MOUTH.x + MOUTH.outX * 9.5, MOUTH.z + MOUTH.outZ * 9.5, Math.atan2(MOUTH.outX, MOUTH.outZ) + Math.PI)
+    player.cam.dist = 5.5
+    if (finalePending) { finalePending = false; setTimeout(() => { $('finale').hidden = false }, 900) }
+  })
+}
+function caveDoors() {
+  if (moving || !started) return
+  if (player.inRoom) { if (caveRoom.atExit(player.pos.x, player.pos.z)) leaveCave() }
+  else if (placesSys.unlocked() && Math.hypot(player.pos.x - MOUTH.x, player.pos.z - MOUTH.z) < 2.6) enterCave()
+}
 
 // ---- journal: one story page per found place, in story order ------------------
 
@@ -135,13 +172,15 @@ journal.addEventListener('click', (e) => { if (e.target === journal) setJournal(
 
 placesSys.onFound = (p) => {
   updateCounter()
-  player.cheer()
+  if (p.id !== CAVE.id) player.cheer() // the cheer pauses you, and in the cave you cannot see it
   audio.chime()
   unread.add(p.id)
   journalBtn.classList.add('fresh')
   if (p.id === CAVE.id) {
+    // first look around inside; the closing card waits until you walk back out
     $('finaleText').textContent = PAGES.find((pg) => pg.id === CAVE.id)!.text
-    setTimeout(() => { $('finale').hidden = false }, 2500)
+    finalePending = true
+    showToast(p.name, 'Maren\'s lantern is still lit. Look around, and read what she wrote on the back wall.', 6)
     return
   }
   const n = placesSys.sixFound()
@@ -191,6 +230,7 @@ function newGame() {
   $('ending').hidden = true
   $('finale').hidden = true
   unread.clear()
+  finalePending = false
   journalBtn.classList.remove('fresh')
   setHelp(false)
   showToast('A new journey', 'The map is blank again. Six places are waiting.', 4)
@@ -252,6 +292,15 @@ function frame() {
   player.update(dt)
   const light = sky.update(time, player.pos, elapsed)
   const night = light.night
+  if (player.inRoom) {
+    // under rock: no sun or sky light, only the lantern, the crystals and the opening
+    sky.sun.intensity = 0
+    sky.hemi.intensity = 0.35
+    sky.hemi.color.setHex(0x9a8870)
+    sky.hemi.groundColor.setHex(0x2a2018)
+    caveRoom.update(dt, elapsed, light.horizon, night)
+  }
+  caveDoors()
 
   sea.uniforms.uTime.value = elapsed
   sea.uniforms.uSunDir.value.copy(light.sunDir)
@@ -266,7 +315,7 @@ function frame() {
   let skNear = 0
   for (const s of creatures.skels) if (s.obj.visible) skNear = Math.max(skNear, 1 - Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) / 25)
   const fallsNear = Math.max(0, 1 - Math.hypot(FALLS.footX - player.pos.x, FALLS.footZ - player.pos.z) / 90)
-  audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear, falls: fallsNear })
+  audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear, falls: fallsNear, indoors: player.inRoom })
   falls.update(dt, elapsed, placesSys.unlocked(), night)
   placesSys.update(player.pos.x, player.pos.z, night, elapsed)
   map.reveal(player.pos.x, player.pos.z)
@@ -317,7 +366,10 @@ w.__wm = {
   journal: (openIt: boolean) => setJournal(openIt),
   find: (id: string) => placesSys.markFound(id),
   journalPages: () => [...document.querySelectorAll('#pages article')].map((a) => ({ title: a.querySelector('h4')!.textContent, written: !a.classList.contains('blank') })),
-  cave: () => ({ id: CAVE.id, x: +CAVE.x.toFixed(1), z: +CAVE.z.toFixed(1), unlocked: placesSys.unlocked(), found: placesSys.found.has(CAVE.id), onMap: map.rumoursShown(placesSys.found).includes(CAVE.id), ...falls.report() }),
+  cave: () => ({ inside: player.inRoom, id: CAVE.id, x: +CAVE.x.toFixed(1), z: +CAVE.z.toFixed(1), unlocked: placesSys.unlocked(), found: placesSys.found.has(CAVE.id), onMap: map.rumoursShown(placesSys.found).includes(CAVE.id), ...falls.report() }),
+  caveSpots: () => caveRoom.spots(),
+  caveLocal: () => { const l = caveRoom.toLocal(player.pos.x, player.pos.z); return { x: +l.x.toFixed(2), z: +l.z.toFixed(2), eye: +(camera.position.y - player.pos.y).toFixed(2), floor: caveRoom.floor } },
+  mouth: MOUTH,
   fallsAt: { x: +FALLS.footX.toFixed(1), z: +FALLS.footZ.toFixed(1), ux: FALLS.ux, uz: FALLS.uz },
   places: places.map((p) => ({ id: p.id, x: p.x, z: p.z })),
   herds: creatures.herds.map((h) => ({ x: h.x, z: h.y })),

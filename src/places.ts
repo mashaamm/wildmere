@@ -215,7 +215,7 @@ export function createPlaces(scene: THREE.Scene) {
       if (found.has(p.id)) continue
       if (Math.hypot(px - p.x, pz - p.z) < p.range) markFound(p.id)
     }
-    if (unlocked() && !found.has(CAVE.id) && Math.hypot(px - CAVE.x, pz - CAVE.z) < CAVE.range) markFound(CAVE.id)
+    // the cave is found by walking inside it, which main.ts handles
   }
 
   function markFound(id: string) {
