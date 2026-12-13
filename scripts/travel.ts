@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const url = 'file://' + resolve('dist/index.html')
+const url = process.env.URL ?? 'file://' + resolve('dist/index.html')
 const out = resolve('shots')
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal'] })
