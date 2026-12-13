@@ -34,6 +34,16 @@
   #journal .replay { margin-top: 14px; padding: 9px 20px; border-radius: 999px; border: 0; background: var(--accent); color: #2a1808; font-weight: 600; font-size: 15px; }
   #fade { position: fixed; inset: 0; z-index: 7; background: #0a0806; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
   #fade.on { opacity: 1; }
+  /* the people of the story talk in bubbles over their heads; narration sits in the middle */
+  #speech { position: fixed; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
+  .bubble { position: absolute; left: 0; top: 0; max-width: min(64vw, 300px); padding: 8px 13px 9px; border-radius: 14px; background: rgba(255, 248, 232, 0.94); color: #2a1c10; font-size: 15px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); opacity: 0; transition: opacity 0.35s; }
+  .bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: rgba(255, 248, 232, 0.94); }
+  .bubble b { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a4a18; margin-bottom: 1px; }
+  .bubble.show, .narration.show { opacity: 1; }
+  .narration { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(86vw, 520px); text-align: center; font-size: 24px; font-style: italic; color: #ffe8b8; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 0.8s; }
+  #caption.brief { padding: 8px 18px; }
+  #caption.brief h2 { margin: 0; font-size: 18px; }
+  #caption.brief p { display: none; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -10px); text-align: center; z-index: 6; opacity: 0; transition: opacity 0.5s, transform 0.5s; pointer-events: none; padding: 14px 26px; border-radius: 18px; max-width: min(90vw, 460px); }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   #toast h2 { margin: 0 0 4px; font-size: 26px; color: #ffe2a0; font-weight: 600; letter-spacing: 0.02em; }
@@ -104,6 +114,8 @@
     #caption h2 { font-size: 20px; }
     #caption p { font-size: 14px; }
     #toast h2 { font-size: 21px; }
+    .bubble { font-size: 13px; max-width: 62vw; padding: 6px 10px 7px; }
+    .narration { font-size: 20px; }
   }
 </style>
 </head>
@@ -161,6 +173,7 @@
 <div class="bar top"></div><div class="bar bottom"></div>
 <div id="caption" aria-live="polite"><h2></h2><p></p></div>
 <button id="skip" class="pill">Skip</button>
+<div id="speech" aria-live="polite"></div>
 <div id="fade"></div>
 <div id="toast" class="pill"><h2></h2><p></p></div>
 
@@ -181,9 +194,10 @@
 <div id="creditsPanel" role="dialog" aria-label="Credits">
   <div class="card">
     <h3>Credits</h3>
-    <p>The island, plants, deer, rabbits, birds and the six places are made in code for Wildmere.</p>
+    <p>The island, plants, deer, rabbits, birds, ships, the six places, all sounds and the music are made in code for Wildmere.</p>
     <ul>
       <li>Traveller: "Rogue (Hooded)" from the KayKit Adventurers Character Pack by Kay Lousberg (<a href="https://kaylousberg.com" target="_blank" rel="noopener">kaylousberg.com</a>), CC0.</li>
+      <li>Maren, Edric, Bram, Tam and the guards: "Mage", "Knight" and "Barbarian" from the same KayKit Adventurers Character Pack by Kay Lousberg, CC0.</li>
       <li>Skeletons: "Skeleton Minion" from the KayKit Skeletons Character Pack by Kay Lousberg, CC0.</li>
       <li>Fox: model by PixelMannen (CC0), rigging and animation by tomkranis (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), glTF conversion by @AsoboStudio and @scurest (CC BY 4.0), from the Khronos glTF Sample Assets.</li>
     </ul>

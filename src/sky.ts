@@ -167,8 +167,27 @@ export function createSky(scene: THREE.Scene) {
       }
       p.needsUpdate = true
     }
-    return { sunDir, night, sunColor: sun.color, horizon: uniforms.uHorizon.value, light: 1 - night * 0.6 }
+    // a storm: grey low cloud, dim light; lightning lights everything for a moment
+    if (storm > 0.001 || flash > 0.001) {
+      const grey = tmp.setHex(0x4c535c)
+      uniforms.uTop.value.lerp(tmp.setHex(0x3a4048), storm * 0.9)
+      uniforms.uHorizon.value.lerp(grey.setHex(0x5a6068), storm * 0.85)
+      fog.color.lerp(tmp.setHex(0x565d66), storm * 0.85)
+      hemi.intensity *= 1 - storm * 0.45
+      sun.intensity *= 1 - storm * 0.8
+      uniforms.uSunColor.value.multiplyScalar(1 - storm * 0.9)
+      hemi.intensity += flash * 3
+      fog.color.lerp(tmp.setHex(0xdde6ff), flash * 0.5)
+      uniforms.uHorizon.value.lerp(tmp.setHex(0xdde6ff), flash * 0.6)
+      starMat.opacity *= 1 - storm
+    }
+    return { sunDir, night, sunColor: sun.color, horizon: uniforms.uHorizon.value, light: (1 - night * 0.6) * (1 - storm * 0.45) }
   }
 
-  return { update, state, sun, hemi }
+  let storm = 0, flash = 0
+  return {
+    update, state, sun, hemi,
+    /** How stormy the sky is (0 to 1), and the brightness of a lightning flash (fades by itself in main). */
+    setStorm(s: number, f: number) { storm = s; flash = f },
+  }
 }

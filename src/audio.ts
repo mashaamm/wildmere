@@ -67,6 +67,7 @@ export function createAudio() {
     layers.waves = { gain: waves.gain, level: 0 }
     const falls = loopNoise(ctx, 'bandpass', 1100, 0.4)
     layers.falls = { gain: falls.gain, level: 0 }
+    layers.rain = { gain: loopNoise(ctx, 'highpass', 2400, 0.5).gain, level: 0 }
     ;(layers.wind as Layer & { filter?: BiquadFilterNode }).filter = wind.filter
     layers.birds = { gain: ctx.createGain(), level: 0 }
     layers.night = { gain: ctx.createGain(), level: 0 }
@@ -177,7 +178,8 @@ export function createAudio() {
     const b = biomeAt(s.x, s.z)
     const green = b === 'forest' || b === 'meadow' ? 1 : b === 'swamp' ? 0.5 : 0.2
     setLevel('birds', (1 - s.night) * green * out)
-    setLevel('night', s.night * out)
+    setLevel('night', s.night * out * (1 - storm))
+    setLevel('rain', storm * 0.55, 0.8)
 
     if (s.night < 0.5 && now > nextBird) { nextBird = now + 1 + Math.random() * 4 / Math.max(green, 0.2); bird() }
     if (s.night > 0.5 && now > nextCricket) { nextCricket = now + 0.25 + Math.random() * 0.6; crickets() }
@@ -216,6 +218,71 @@ export function createAudio() {
 
   function jump() { burst(0.12, 'bandpass', 900, 0.06, 1) }
 
+  // ---- the story: voices, rain and thunder -------------------------------------------
+
+  // vowel formants (Hz): a, e, i, o, u
+  const VOWELS: [number, number][] = [[800, 1200], [500, 1900], [320, 2300], [500, 900], [350, 800]]
+
+  /** A made-up murmur in a person's voice, one soft syllable per word piece. Returns its length in seconds. */
+  function murmur(voice: { pitch: number; speed: number }, syllables: number) {
+    if (!ctx) return 0
+    let at = 0
+    const n = Math.min(syllables, 14)
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + at
+      const dur = (0.1 + Math.random() * 0.06) / voice.speed
+      // the voice rises at the start and falls towards the end, like a sentence
+      const shape = 1 + 0.12 * Math.sin((i / Math.max(1, n - 1)) * Math.PI) - (i === n - 1 ? 0.1 : 0)
+      const f0 = voice.pitch * shape * (0.94 + Math.random() * 0.12)
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(f0, t)
+      o.frequency.linearRampToValueAtTime(f0 * (0.9 + Math.random() * 0.15), t + dur)
+      const [f1, f2] = VOWELS[Math.floor(Math.random() * VOWELS.length)]
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(0.05, t + 0.02)
+      g.gain.linearRampToValueAtTime(0.035, t + dur * 0.7)
+      g.gain.linearRampToValueAtTime(0, t + dur)
+      for (const [f, q, v] of [[f1, 6, 1], [f2, 8, 0.5]] as const) {
+        const bp = ctx.createBiquadFilter()
+        bp.type = 'bandpass'
+        bp.frequency.value = f
+        bp.Q.value = q
+        const fg = ctx.createGain()
+        fg.gain.value = v
+        o.connect(bp).connect(fg).connect(g)
+      }
+      g.connect(master)
+      o.start(t)
+      o.stop(t + dur + 0.02)
+      if (Math.random() < 0.4) burst(0.025, 'highpass', 3500, 0.025, 1, at) // a soft consonant
+      at += dur + (Math.random() < 0.25 ? 0.09 : 0.025) / voice.speed
+    }
+    return at
+  }
+
+  let storm = 0
+  function setStorm(s: number) { storm = s }
+
+  function thunder() {
+    if (!ctx) return
+    burst(0.25, 'lowpass', 2000, 0.35)
+    for (let i = 0; i < 7; i++) burst(0.9, 'lowpass', 160 + Math.random() * 120, 0.45, 1, 0.15 + i * 0.35 + Math.random() * 0.2)
+    tone(48, 3, 'sine', 0.3, master, 0.1, 32)
+  }
+
+  /** A wave breaking a hull: a crack and a groan of timber. */
+  function crash() {
+    if (!ctx) return
+    burst(0.4, 'bandpass', 900, 0.5, 2)
+    for (let i = 0; i < 5; i++) burst(0.12, 'bandpass', 400 + Math.random() * 600, 0.3, 4, 0.1 + i * 0.13)
+    tone(110, 1.4, 'sawtooth', 0.06, master, 0.3, 70)
+  }
+
+  /** For the music: the audio context and where to send sound, once sound has started. */
+  function bus() { return ctx ? { ctx, out: master } : null }
+
   function setMuted(m: boolean) {
     muted = m
     localStorage.setItem('wildmere.muted', m ? '1' : '0')
@@ -223,7 +290,7 @@ export function createAudio() {
   }
 
   return {
-    start, update, chime, thud, jump, rumble, setMuted,
+    start, update, chime, thud, jump, rumble, setMuted, murmur, setStorm, thunder, crash, bus,
     get muted() { return muted },
     report: () => ({
       running: ctx?.state === 'running',

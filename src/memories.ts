@@ -1,15 +1,36 @@
-// Memories: short scenes that play at each place, acted by glowing ghosts of the people
-// in the journal. Each scene is a list of actors, each walking between timed marks and
-// playing a clip at each one, plus a few timed effects (a rune lights, a flame flares).
+// Memories: short scenes that play at each place, acted by the people in the journal.
+// Each scene is a list of actors, each walking between timed marks and playing a clip at each
+// one, plus timed effects (a rune lights, a flame flares), and for the finale's acts: spoken
+// lines, ships, a storm and music cues. Glimpses in normal play are ghosts; the finale's acts
+// start as ghosts, turn solid while the memory plays, and turn back before they fade.
 import * as THREE from 'three'
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { places, heightAt, MOUTH, type Place } from './terrain'
+import { ROLES, type Role, type Person, createCast } from './cast'
+import { createFleet, type Voyage } from './ships'
+import type { Mood } from './music'
+import { ACTS } from './acts'
 
-type Mark = { t: number; x: number; z: number; anim?: string; face?: number }
-type Actor = { who: 'maren' | 'keeper' | 'guard'; marks: Mark[]; lantern?: boolean }
-type Effect = { t: number; kind: 'rune' | 'flare' | 'hum' | 'book' | 'lantern'; x: number; y: number; z: number }
-type Scene = { id: string; duration: number; actors: Actor[]; effects?: Effect[] }
+export type Mark = { t: number; x: number; z: number; anim?: string; face?: number }
+/** `enter`: the person is not there before this time, and arrives as a ghost. */
+export type Actor = { who: Role; marks: Mark[]; lantern?: boolean; enter?: number }
+export type Effect = { t: number; kind: 'rune' | 'flare' | 'hum' | 'book' | 'lantern' | 'dip' | 'thunder' | 'crash'; x?: number; y?: number; z?: number }
+/** A spoken line: `who` is the actor's index, or -1 for the narrator. */
+export type Line = { t: number; who: number; text: string; d?: number }
+/** Where the camera is during an act: angle round the aim point (0 looks from +z), distance, height, all in the scene's frame. */
+export type CamKey = { t: number; a: number; r: number; h: number; aim: [number, number]; ay?: number; fov?: number }
+export type Scene = {
+  id: string
+  duration: number
+  actors: Actor[]
+  effects?: Effect[]
+  lines?: Line[]
+  solid?: boolean
+  ships?: Voyage[]
+  storm?: [number, number][] // [t, level 0..1]
+  music?: [number, Mood][]
+  time?: number // time of day for the act
+  cams?: CamKey[]
+}
 
 /** Where a scene happens: local (x, z) to world, and the floor height there. */
 export type Frame = { toWorld(x: number, z: number): { x: number; z: number }; yaw: number; floor(x: number, z: number): number }
@@ -20,9 +41,9 @@ const at = (id: string) => places.find((p) => p.id === id) as Place
 const cove = at('cove')
 const lighthouse = { x: Math.sign(-cove.x) * 12, z: Math.sign(-cove.z) * 12 }
 
-// Local coordinates are metres from the place's centre, world axes, except the cave scenes,
-// which use the cave room's own frame (and the mouth's, outside).
-const SCENES: Scene[] = [
+// The glimpses you catch in normal play. Local coordinates are metres from the place's centre,
+// world axes, except the cave scenes, which use the cave room's own frame (and the mouth's, outside).
+const GLIMPSES: Scene[] = [
   {
     id: 'moonwell', duration: 15,
     actors: [{ who: 'maren', lantern: true, marks: [
@@ -34,8 +55,8 @@ const SCENES: Scene[] = [
   {
     id: 'watchtower', duration: 15,
     actors: [
-      { who: 'keeper', marks: [{ t: 0, x: 1.5, z: 6, anim: IDLE, face: 0.6 }, { t: 6, x: 1.5, z: 6, anim: 'Interact', face: 0.6 }, { t: 8, x: 1.5, z: 6, anim: IDLE, face: 0.6 }, { t: 15, x: 1.5, z: 6, anim: IDLE, face: 0.6 }] },
-      ...[0, 1, 2, 3].map((i): Actor => ({ who: 'guard', marks: [
+      { who: 'edric', marks: [{ t: 0, x: 1.5, z: 6, anim: IDLE, face: 0.6 }, { t: 6, x: 1.5, z: 6, anim: 'Interact', face: 0.6 }, { t: 8, x: 1.5, z: 6, anim: IDLE, face: 0.6 }, { t: 15, x: 1.5, z: 6, anim: IDLE, face: 0.6 }] },
+      ...[0, 1, 2, 3].map((i): Actor => ({ who: 'skeleton', marks: [
         { t: 0, x: -14 + i * 0.2, z: 16 + i * 2.2, anim: 'Walking_D_Skeletons' },
         { t: 5 + i * 0.4, x: -3 + i * 2, z: 11, anim: 'Skeleton_Inactive_Standing_Pose', face: Math.PI },
         { t: 15, x: -3 + i * 2, z: 11, anim: 'Skeleton_Inactive_Standing_Pose', face: Math.PI },
@@ -52,10 +73,10 @@ const SCENES: Scene[] = [
   },
   {
     id: 'temple', duration: 14,
-    actors: [0, 1, 2].map((i): Actor => {
+    actors: (['maren', 'ysolde', 'bram'] as Role[]).map((who, i): Actor => {
       const a = (i / 3) * Math.PI * 2 + 0.5, r = 2.6
       const x = Math.cos(a) * r, z = Math.sin(a) * r, face = Math.atan2(-x, -z)
-      return { who: i === 0 ? 'maren' : 'keeper', marks: [
+      return { who, marks: [
         { t: 0, x: Math.cos(a) * 12, z: Math.sin(a) * 12, anim: W }, { t: 4 + i * 0.3, x, z, anim: 'Sit_Floor_Down', face },
         { t: 5.3 + i * 0.3, x, z, anim: 'Sit_Floor_Idle', face }, { t: 12, x, z, anim: 'Sit_Floor_StandUp', face }, { t: 14, x, z, anim: IDLE, face },
       ] }
@@ -72,7 +93,7 @@ const SCENES: Scene[] = [
   },
   {
     id: 'cove', duration: 15,
-    actors: [{ who: 'keeper', marks: [
+    actors: [{ who: 'tam', marks: [
       { t: 0, x: 1, z: 3, anim: 'Lie_StandUp', face: 0.3 }, { t: 2.5, x: 1, z: 3, anim: 'Walking_B' }, { t: 6, x: -2, z: 8, anim: 'Hit_B', face: 0.4 },
       { t: 7, x: -2, z: 8, anim: 'Walking_B' }, { t: 15, x: lighthouse.x * 0.8, z: lighthouse.z * 0.8, anim: 'Walking_B' },
     ] }],
@@ -87,41 +108,37 @@ const SCENES: Scene[] = [
     ] }],
     effects: [{ t: 6, kind: 'lantern', x: -1.85, y: 2.15, z: -8.4 }],
   },
-  {
-    // for the finale: Maren carries her lantern in through the mouth (+z is out of the cliff)
-    id: 'caveOutside', duration: 11,
-    actors: [{ who: 'maren', lantern: true, marks: [{ t: 0, x: 0, z: 14, anim: W }, { t: 9, x: 0, z: 0.5, anim: W }, { t: 11, x: 0, z: -1.5, anim: W }] }],
-  },
 ]
 
-const TINT = { maren: 0xffe6b0, keeper: 0xbfe2ff, guard: 0xa8ffd8 }
+const ALL: Scene[] = [...GLIMPSES, ...ACTS]
 
 /** A frame for a place on the island: world axes, standing on the ground. */
 export function placeFrame(p: { x: number; z: number }, minY = -Infinity): Frame {
   return { toWorld: (x, z) => ({ x: p.x + x, z: p.z + z }), yaw: 0, floor: (x, z) => Math.max(heightAt(p.x + x, p.z + z), minY) }
 }
 
+/** A frame turned by `yaw` about a point: local +z points along (sin yaw, cos yaw). */
+export function turnedFrame(p: { x: number; z: number }, yaw: number, minY = -Infinity): Frame {
+  const s = Math.sin(yaw), c = Math.cos(yaw)
+  const toWorld = (x: number, z: number) => ({ x: p.x + x * c + z * s, z: p.z - x * s + z * c })
+  return { toWorld, yaw, floor: (x, z) => { const w = toWorld(x, z); return Math.max(heightAt(w.x, w.z), minY) } }
+}
+
 /** The mouth of the cave, +z out of the cliff. */
-export const mouthFrame: Frame = (() => {
-  const yaw = Math.atan2(MOUTH.outX, MOUTH.outZ), s = Math.sin(yaw), c = Math.cos(yaw)
-  const toWorld = (x: number, z: number) => ({ x: MOUTH.x + x * c + z * s, z: MOUTH.z - x * s + z * c })
-  return { toWorld, yaw, floor: (x, z) => { const w = toWorld(x, z); return heightAt(w.x, w.z) } }
-})()
+export const mouthFrame: Frame = turnedFrame(MOUTH, Math.atan2(MOUTH.outX, MOUTH.outZ))
 
-export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
-  const ghostOf = (g: GLTF, keep: (name: string) => boolean) => {
-    const box = new THREE.Box3().setFromObject(g.scene)
-    const k = 1.75 / (box.max.y - box.min.y)
-    return { g, keep, k, lift: -box.min.y * k }
-  }
-  const people = ghostOf(rogue, (n) => n.startsWith('Rogue_'))
-  const skeletons = ghostOf(skel, () => true)
+export type StageHooks = {
+  /** A person speaks: show a bubble and murmur. `who` null is the narrator. */
+  onLine(who: THREE.Object3D | null, role: Role | null, text: string, seconds: number): void
+  /** Something happens off the stage: a fade to dark, thunder, a crash, a change of music. */
+  onCue(kind: string): void
+}
 
-  type Live = {
-    root: THREE.Group; mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; current?: THREE.AnimationAction
-    def: Actor; clips: THREE.AnimationClip[]; sparks: THREE.Points; facing: number
-  }
-  let active: { scene: Scene; frame: Frame; t: number; actors: Live[]; fx: THREE.Object3D[]; fired: Set<number>; mats: THREE.Material[] } | null = null
+export function createMemories(scene: THREE.Scene, cast: ReturnType<typeof createCast>, hooks: StageHooks) {
+  const fleet = createFleet(scene)
+
+  type Live = { person: Person; def: Actor; sparks: THREE.Points; sparkMat: THREE.PointsMaterial; facing: number; lantern?: { glow: THREE.Mesh; light: THREE.PointLight } }
+  let active: { scene: Scene; frame: Frame; t: number; actors: Live[]; fx: THREE.Object3D[]; fired: Set<string>; mats: THREE.Material[] } | null = null
 
   const sparkGeo = new THREE.BufferGeometry()
   const sp = new Float32Array(16 * 3)
@@ -129,26 +146,12 @@ export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3))
 
   function makeActor(def: Actor, mats: THREE.Material[]): Live {
-    const src = def.who === 'guard' ? skeletons : people
-    const model = cloneSkinned(src.g.scene) as THREE.Object3D
-    model.scale.setScalar(src.k)
-    model.position.y = src.lift
-    model.visible = true // the player hides its own model in the cave, and a clone would copy that
-    const mat = new THREE.MeshBasicMaterial({ color: TINT[def.who], transparent: true, opacity: 0, depthWrite: false })
-    mats.push(mat)
-    model.traverse((o) => {
-      const m = o as THREE.Mesh
-      if (!m.isMesh) return
-      if (!src.keep(m.name)) { m.visible = false; return }
-      m.material = mat
-      m.castShadow = false
-    })
-    const root = new THREE.Group()
-    root.add(model)
-    const sparkMat = new THREE.PointsMaterial({ color: TINT[def.who], size: 0.09, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+    const person = cast.make(def.who)
+    const sparkMat = new THREE.PointsMaterial({ color: ROLES[def.who].ghost, size: 0.09, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
     mats.push(sparkMat)
     const sparks = new THREE.Points(sparkGeo, sparkMat)
-    root.add(sparks)
+    person.root.add(sparks)
+    let lantern: Live['lantern']
     if (def.lantern) {
       const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0 })
       mats.push(glowMat)
@@ -156,61 +159,57 @@ export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
       glow.position.set(0.45, 0.95, 0.25)
       const light = new THREE.PointLight(0xffc070, 0, 10, 1.6)
       light.position.copy(glow.position)
-      light.userData.lantern = true
-      root.add(glow, light)
+      person.root.add(glow, light)
+      lantern = { glow, light }
     }
-    scene.add(root)
-    return { root, mixer: new THREE.AnimationMixer(model), actions: new Map(), def, clips: src.g.animations, sparks, facing: 0 }
-  }
-
-  function playClip(a: Live, name: string) {
-    let act = a.actions.get(name)
-    if (!act) {
-      const clip = a.clips.find((c) => c.name === name)
-      if (!clip) return
-      act = a.mixer.clipAction(clip)
-      if (/Down|StandUp|Interact|Cheer|Hit|Raise|Lie_Down/.test(name)) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true }
-      a.actions.set(name, act)
-    }
-    if (a.current === act) return
-    act.reset().fadeIn(0.3).play()
-    a.current?.fadeOut(0.3)
-    a.current = act
+    person.setLook(1, 0)
+    scene.add(person.root)
+    return { person, def, sparks, sparkMat, facing: 0, lantern }
   }
 
   function stop() {
     if (!active) return
-    for (const a of active.actors) { a.mixer.stopAllAction(); scene.remove(a.root) }
+    for (const a of active.actors) { a.person.dispose(); scene.remove(a.person.root) }
     for (const f of active.fx) scene.remove(f)
     for (const m of active.mats) m.dispose()
+    fleet.stop()
     active = null
   }
 
   function play(id: string, frame: Frame) {
     stop()
-    const s = SCENES.find((x) => x.id === id)
+    const s = ALL.find((x) => x.id === id)
     if (!s) return
     const mats: THREE.Material[] = []
     active = { scene: s, frame, t: 0, actors: s.actors.map((d) => makeActor(d, mats)), fx: [], fired: new Set(), mats }
+    if (s.ships) fleet.start(s.ships, frame.toWorld)
     update(0, 0)
   }
 
   function fire(e: Effect) {
     if (!active) return
-    const w = active.frame.toWorld(e.x, e.z)
-    const y = active.frame.floor(e.x, e.z) + e.y
+    if (e.kind === 'dip' || e.kind === 'thunder' || e.kind === 'crash') { hooks.onCue(e.kind); return }
+    const ex = e.x ?? 0, ez = e.z ?? 0
+    const w = active.frame.toWorld(ex, ez)
+    const y = active.frame.floor(ex, ez) + (e.y ?? 0)
     const color = e.kind === 'flare' || e.kind === 'lantern' ? 0xffb050 : e.kind === 'rune' ? 0xffd27a : e.kind === 'book' ? 0xfff0c0 : 0x8ff0e0
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false })
     active.mats.push(mat)
     const geo = e.kind === 'rune' ? new THREE.PlaneGeometry(0.4, 0.9) : e.kind === 'book' ? new THREE.BoxGeometry(0.4, 0.08, 0.3) : new THREE.IcosahedronGeometry(e.kind === 'flare' ? 0.8 : e.kind === 'lantern' ? 0.2 : 0.5, 1)
     const m = new THREE.Mesh(geo, mat)
     m.position.set(w.x, y, w.z)
-    if (e.kind === 'rune') { m.rotation.y = Math.atan2(e.x, e.z) + active.frame.yaw; mat.side = THREE.DoubleSide } // face out from the trunk
+    if (e.kind === 'rune') { m.rotation.y = Math.atan2(ex, ez) + active.frame.yaw; mat.side = THREE.DoubleSide } // face out from the trunk
     const light = new THREE.PointLight(color, e.kind === 'flare' ? 80 : 18, e.kind === 'flare' ? 40 : 14, 1.6)
     light.position.copy(m.position)
     m.userData = { born: active.t, kind: e.kind, light }
     scene.add(m, light)
     active.fx.push(m, light)
+  }
+
+  /** How ghostly the actors are at time t: solid acts turn solid after 2.5 s and back before the end. */
+  function ghostAt(s: Scene, t: number) {
+    if (!s.solid) return 1
+    return 1 - THREE.MathUtils.smoothstep(t, 0.6, 2.6) * (1 - THREE.MathUtils.smoothstep(t, s.duration - 2.6, s.duration - 0.9))
   }
 
   function update(dt: number, elapsed: number) {
@@ -220,6 +219,7 @@ export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
     const t = active.t
     if (t > s.duration) { stop(); return }
     const fade = Math.min(1, t / 1.2) * Math.min(1, (s.duration - t) / 1.4)
+    const ghost = ghostAt(s, t)
     for (const a of active.actors) {
       const ms = a.def.marks
       let i = 0
@@ -229,22 +229,42 @@ export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
       const lx = THREE.MathUtils.lerp(m0.x, m1.x, k), lz = THREE.MathUtils.lerp(m0.z, m1.z, k)
       const moving = Math.hypot(m1.x - m0.x, m1.z - m0.z) > 0.05 && k < 1
       if (moving) a.facing = Math.atan2(m1.x - m0.x, m1.z - m0.z)
-      else if (m0.face !== undefined) a.facing = THREE.MathUtils.lerp(a.facing, m0.face, Math.min(1, dt * 4))
+      else if (m0.face !== undefined) {
+        let d = m0.face - a.facing
+        while (d > Math.PI) d -= Math.PI * 2
+        while (d < -Math.PI) d += Math.PI * 2
+        a.facing += d * Math.min(1, dt * 4)
+      }
       const w = f.toWorld(lx, lz)
-      a.root.position.set(w.x, f.floor(lx, lz), w.z)
-      a.root.rotation.y = a.facing + f.yaw
-      playClip(a, m0.anim ?? (moving ? W : IDLE))
-      a.mixer.update(dt)
-      a.root.traverse((o) => {
-        const mat = (o as THREE.Mesh).material as THREE.Material & { opacity?: number }
-        if (o === a.sparks) (mat as THREE.PointsMaterial).opacity = 0.9 * fade
-        else if ((o as THREE.Mesh).isMesh && o.visible && mat && 'opacity' in mat) mat.opacity = (a.def.who === 'maren' ? 0.78 : 0.68) * fade
-        if ((o as THREE.PointLight).isPointLight && o.userData.lantern) (o as THREE.PointLight).intensity = 14 * fade
-      })
+      const root = a.person.root
+      root.position.set(w.x, f.floor(lx, lz), w.z)
+      root.rotation.y = a.facing + f.yaw
+      a.person.play(m0.anim ?? (moving ? W : IDLE))
+      a.person.mixer.update(dt)
+      const enter = a.def.enter ?? -1
+      root.visible = t >= enter
+      const own = enter < 0 ? 1 : THREE.MathUtils.clamp((t - enter) / 0.6, 0, 1)
+      const g = enter < 0 ? ghost : Math.max(ghost, 1 - THREE.MathUtils.smoothstep(t, enter + 0.3, enter + 1.8))
+      a.person.setLook(g, fade * own)
+      a.sparkMat.opacity = 0.9 * fade * own * (0.25 + 0.75 * g)
+      if (a.lantern) {
+        a.lantern.light.intensity = 14 * fade * own
+        ;(a.lantern.glow.material as THREE.MeshBasicMaterial).opacity = fade
+      }
       a.sparks.rotation.y = elapsed * 0.6
       a.sparks.position.y = ((elapsed * 0.4) % 1) * 0.3
     }
-    ;(s.effects ?? []).forEach((e, n) => { if (t >= e.t && !active!.fired.has(n)) { active!.fired.add(n); fire(e) } })
+    ;(s.effects ?? []).forEach((e, n) => { if (t >= e.t && !active!.fired.has('e' + n)) { active!.fired.add('e' + n); fire(e) } })
+    ;(s.lines ?? []).forEach((l, n) => {
+      if (t < l.t || active!.fired.has('l' + n)) return
+      active!.fired.add('l' + n)
+      const words = l.text.split(/\s+/).length
+      const seconds = l.d ?? Math.max(2.4, 1.2 + words * 0.36)
+      const a = l.who >= 0 ? active!.actors[l.who] : null
+      hooks.onLine(a ? a.person.root : null, a ? a.def.who : null, l.text, seconds)
+    })
+    ;(s.music ?? []).forEach(([mt, mood], n) => { if (t >= mt && !active!.fired.has('m' + n)) { active!.fired.add('m' + n); hooks.onCue('music:' + mood) } })
+    fleet.update(t, dt, elapsed)
     for (const o of active.fx) {
       if (!(o as THREE.Mesh).isMesh) continue
       const age = t - o.userData.born
@@ -262,13 +282,26 @@ export function createMemories(scene: THREE.Scene, rogue: GLTF, skel: GLTF) {
     }
   }
 
+  /** The storm's strength now, from the act's storm keys. */
+  function storm() {
+    if (!active?.scene.storm) return 0
+    const ks = active.scene.storm, t = active.t
+    if (t <= ks[0][0]) return ks[0][1]
+    for (let i = 0; i < ks.length - 1; i++) if (t < ks[i + 1][0]) return THREE.MathUtils.lerp(ks[i][1], ks[i + 1][1], (t - ks[i][0]) / (ks[i + 1][0] - ks[i][0]))
+    return ks[ks.length - 1][1]
+  }
+
   return {
     play,
     stop,
     update,
+    storm,
     get active() { return active ? active.scene.id : null },
-    /** Seconds a scene lasts, for the finale's pacing. */
-    duration: (id: string) => SCENES.find((s) => s.id === id)?.duration ?? 0,
-    report: () => active ? { id: active.scene.id, t: +active.t.toFixed(1), actors: active.actors.length, fx: active.fx.length / 2 } : null,
+    /** A scene's data, for the finale's pacing and cameras. */
+    scene: (id: string) => ALL.find((s) => s.id === id),
+    report: () => active ? {
+      id: active.scene.id, t: +active.t.toFixed(1), actors: active.actors.length, fx: active.fx.length / 2,
+      roles: active.actors.map((a) => a.def.who), ghost: +ghostAt(active.scene, active.t).toFixed(2), ships: fleet.count, storm: +storm().toFixed(2),
+    } : null,
   }
 }

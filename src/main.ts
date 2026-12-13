@@ -4,6 +4,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import rogueUrl from '../assets/models/Rogue_Hooded.glb?url'
 import foxUrl from '../assets/models/Fox.glb?url'
 import skelUrl from '../assets/models/Skeleton_Minion.glb?url'
+import mageUrl from '../assets/models/cast/Mage.glb?url'
+import knightUrl from '../assets/models/cast/Knight.glb?url'
+import barbarianUrl from '../assets/models/cast/Barbarian.glb?url'
 import { buildTerrain, buildSea, buildPlants, windUniforms } from './world'
 import { createSky } from './sky'
 import { createPlayer } from './player'
@@ -15,8 +18,13 @@ import { places, heightAt, SPAWN, CAVE, FALLS, MOUTH } from './terrain'
 import { createAudio } from './audio'
 import { createFalls } from './falls'
 import { createCaveRoom } from './cave'
-import { createMemories, placeFrame, mouthFrame, type Frame } from './memories'
+import { createMemories, placeFrame, mouthFrame, turnedFrame, type Frame } from './memories'
 import { createFinale } from './finale'
+import { createCast, ROLES } from './cast'
+import { createSpeech } from './speech'
+import { createMusic, type Mood } from './music'
+import { createRain } from './rain'
+import { TOWER_SEA } from './acts'
 import { PAGES } from './story'
 
 const DAY_SECONDS = 480 // one full day and night
@@ -52,13 +60,29 @@ const caveRoom = createCaveRoom(scene)
 const map = createMap()
 
 const loader = new GLTFLoader()
-const [rogue, fox, skel] = await Promise.all([rogueUrl, foxUrl, skelUrl].map((u) => loader.loadAsync(u)))
-// the memories measure the models before the player and the creatures rescale them
-const memories = createMemories(scene, rogue, skel)
+const [rogue, fox, skel, mage, knight, barbarian] = await Promise.all([rogueUrl, foxUrl, skelUrl, mageUrl, knightUrl, barbarianUrl].map((u) => loader.loadAsync(u)))
+// the cast measures the models before the player and the creatures rescale them
+const cast = createCast({ rogue, mage, knight, barbarian, skeleton: skel })
+const audio = createAudio()
+const speech = createSpeech($('speech'))
+const music = createMusic(audio.bus)
+const rain = createRain(scene)
+let flash = 0 // lightning
+const memories = createMemories(scene, cast, {
+  onLine(who, role, text, seconds) {
+    speech.say(who, role ? ROLES[role].name : '', text, seconds)
+    if (role) audio.murmur(ROLES[role].voice, Math.max(2, Math.round((text.match(/[aeiouy]+/gi)?.length ?? 4) * 0.8)))
+  },
+  onCue(kind) {
+    if (kind === 'dip') { fadeEl.classList.add('on'); setTimeout(() => fadeEl.classList.remove('on'), 1300) }
+    if (kind === 'thunder') { flash = 1; setTimeout(() => audio.thunder(), 350) }
+    if (kind === 'crash') { audio.crash(); flash = 0.6 }
+    if (kind.startsWith('music:')) music.set(kind.slice(6) as Mood)
+  },
+})
 const player = createPlayer(rogue, camera)
 scene.add(player.root)
 const creatures = createCreatures(scene, fox, skel)
-const audio = createAudio()
 const soundBtn = document.getElementById('soundBtn')!
 function showSound() {
   soundBtn.textContent = audio.muted ? 'Sound off' : 'Sound on'
@@ -135,10 +159,14 @@ function caveDoors() {
 
 // ---- memories: ghosts act out each page where it happened ---------------------
 
+let farewellFrame: Frame = mouthFrame // set when the finale starts: around the traveller
 function frameFor(id: string): Frame {
   if (id === 'cave') return { toWorld: caveRoom.toWorld, yaw: caveRoom.yaw, floor: () => caveRoom.floor }
-  if (id === 'caveOutside') return mouthFrame
-  const p = places.find((q) => q.id === id)!
+  if (id === 'caveOutside' || id === 'act:caveOutside') return mouthFrame
+  if (id === 'act:farewell') return farewellFrame
+  const tower = places.find((q) => q.id === 'watchtower')!
+  if (id === 'act:watchtower') return turnedFrame(tower, TOWER_SEA)
+  const p = places.find((q) => q.id === id.replace('act:', ''))!
   return placeFrame(p, p.id === 'temple' ? p.y + 0.2 : -Infinity) // the temple ghosts kneel on its platform
 }
 let memoryAt: string | null = null
@@ -171,23 +199,35 @@ const home = () => {
     target: new THREE.Vector3(player.pos.x, head, player.pos.z),
   }
 }
-const finale = createFinale(camera, home, {
+let captionKey = ''
+let timeTarget: number | null = null // the finale moves the time of day towards each act's
+const finale = createFinale(camera, home, { scene: memories.scene, frameOf: frameFor }, {
+  onBegin(id) {
+    if (id === 'over') music.set('warm')
+    if (id === 'end') music.set('farewell')
+    const t = memories.scene(id)?.time
+    timeTarget = t ?? (id === 'home' ? null : 0.68)
+  },
   onArrive(id) {
-    if (id === 'over' || id === 'end' || id === 'home') { memories.stop(); return }
-    audio.chime()
+    if (!id.startsWith('act:')) { memories.stop(); return }
     playMemory(id)
   },
   onCaption(c) {
-    const title = c ? c.title : ''
-    if (title === captionTitle) return
-    captionTitle = title
+    const key = c ? c.title + '|' + c.text : ''
+    if (key === captionKey) return
+    captionKey = key
+    captionTitle = c ? c.title : ''
     if (!c) { captionEl.classList.remove('show'); return }
     captionEl.querySelector('h2')!.textContent = c.title
     captionEl.querySelector('p')!.textContent = c.text
+    captionEl.classList.toggle('brief', !c.text)
     captionEl.classList.add('show')
   },
   onEnd() {
     memories.stop()
+    speech.clear()
+    music.set(null)
+    timeTarget = null
     document.body.classList.remove('cinematic')
     localStorage.setItem(COMPLETE, '1')
     $('theEnd').hidden = false
@@ -198,7 +238,13 @@ function startFinale() {
   setJournal(false); setMap(false); setHelp(false)
   $('ending').hidden = true
   finaleTime = time
-  time = 0.68 // warm late afternoon light for the whole story
+  // the people of the story will gather a few metres in front of the traveller
+  // (if the story is replayed from inside the cave, they gather outside its mouth)
+  if (player.inRoom) farewellFrame = turnedFrame({ x: MOUTH.x + MOUTH.outX * 9.5, z: MOUTH.z + MOUTH.outZ * 9.5 }, Math.atan2(MOUTH.outX, MOUTH.outZ))
+  else {
+    farewellFrame = turnedFrame(player.pos, player.cam.yaw + Math.PI)
+    player.teleport(player.pos.x, player.pos.z, player.cam.yaw) // and the traveller turns to face them
+  }
   document.body.classList.add('cinematic')
   finale.start()
 }
@@ -370,17 +416,23 @@ function frame() {
   elapsed += dt
   if (timeBoost > 0) { const s = Math.min(timeBoost, dt * 0.25); time += s; timeBoost -= s }
   if (!finale.active) time += dt / DAY_SECONDS
+  else if (timeTarget !== null) time += (timeTarget - time) * Math.min(1, dt * 1.3)
 
   pollInput()
   if (!started || finale.active) { input.moveX = 0; input.moveZ = 0; input.jump = false; input.lookDX = 0; input.lookDY = 0 }
   player.update(dt)
   finale.update(dt) // while it runs, it moves the camera after the player has
+  const storm = finale.active ? memories.storm() : 0
+  flash = Math.max(0, flash - dt * 2.2)
+  sky.setStorm(storm, flash > 0.5 ? flash : flash * 0.3) // a sharp flash, then a softer glow
+  audio.setStorm(storm)
+  rain.update(dt, storm, camera)
   const light = sky.update(time, finale.active ? finale.focus : player.pos, elapsed)
   // high over the island the haze has to thin out, or the overview is all fog
   const fog = scene.fog as THREE.Fog
   const lift = finale.active ? Math.max(0, camera.position.y - 60) : 0
-  fog.near = 90 + lift * 0.6
-  fog.far = 620 + lift * 1.5 // enough to see the island, while the far edge of the sea fades out
+  fog.near = (90 + lift * 0.6) * (1 - storm * 0.6)
+  fog.far = (620 + lift * 1.5) * (1 - storm * 0.55) // enough to see the island, while the far edge of the sea fades out
   const night = light.night
   if (player.inRoom) {
     // under rock: no sun or sky light, only the lantern, the crystals and the opening
@@ -410,6 +462,8 @@ function frame() {
   placesSys.update(player.pos.x, player.pos.z, night, elapsed)
   memoryTriggers()
   memories.update(dt, elapsed)
+  speech.update(dt, camera)
+  music.update()
   map.reveal(player.pos.x, player.pos.z)
   map.save(elapsed)
 
@@ -459,6 +513,10 @@ w.__wm = {
   find: (id: string) => placesSys.markFound(id),
   journalPages: () => [...document.querySelectorAll('#pages article')].map((a) => ({ title: a.querySelector('h4')!.textContent, written: !a.classList.contains('blank') })),
   memory: () => memories.report(),
+  speech: () => speech.report(),
+  speechDebug: () => speech.debug(camera),
+  music: () => music.report(),
+  finaleJump: (n: number) => finale.jump(n),
   finale: () => ({ ...finale.report(), caption: captionTitle, theEnd: !$('theEnd').hidden, complete: localStorage.getItem(COMPLETE) === '1', cinematic: document.body.classList.contains('cinematic') }),
   playFinale: () => startFinale(),
   skipFinale: () => finale.skip(),

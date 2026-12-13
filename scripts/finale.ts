@@ -35,7 +35,7 @@ const before = (await ev('__wm.state()')).player
 const seen: { id: string; caption: string; memory: string | null; at: number }[] = []
 const tStart = Date.now()
 let n = 0
-while (Date.now() - tStart < 130000) {
+while (Date.now() - tStart < 330000) {
   const f = await ev('__wm.finale()')
   if (!f.active && f.theEnd) break
   if (f.active && (!seen.length || seen[seen.length - 1].id !== f.id)) seen.push({ id: f.id, caption: '', memory: null, at: Math.round((Date.now() - tStart) / 1000) })
