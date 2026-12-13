@@ -15,6 +15,8 @@ let joyX = 0, joyY = 0
 export function setupInput(canvas: HTMLElement, onKey: (k: string) => void) {
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return
+    // typing a pin name: letters go into the box, only Escape still reaches the game
+    if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return
     keys.add(e.code)
     if (e.code === 'Space') { input.jump = true; e.preventDefault() }
     onKey(e.code)

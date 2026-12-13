@@ -14,7 +14,7 @@ import { createCreatures } from './creatures'
 import { createPlaces } from './places'
 import { createMap } from './map'
 import { setupInput, setupJoystick, pollInput, input, setVirtualStick } from './input'
-import { places, heightAt, SPAWN, CAVE, FALLS, MOUTH } from './terrain'
+import { places, heightAt, SPAWN, CAVE, FALLS, MOUTH, SIZE, HALF } from './terrain'
 import { createAudio } from './audio'
 import { createFalls } from './falls'
 import { createCaveRoom } from './cave'
@@ -26,6 +26,7 @@ import { createMusic, type Mood } from './music'
 import { createRain } from './rain'
 import { TOWER_SEA } from './acts'
 import { PAGES } from './story'
+import { createPins, createBeacon, SPOTS, MAX_PINS } from './travel'
 
 const DAY_SECONDS = 480 // one full day and night
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -58,6 +59,8 @@ const placesSys = createPlaces(scene)
 const falls = createFalls(scene)
 const caveRoom = createCaveRoom(scene)
 const map = createMap()
+const pins = createPins()
+const beacon = createBeacon(scene)
 
 const loader = new GLTFLoader()
 const [rogue, fox, skel, mage, knight, barbarian] = await Promise.all([rogueUrl, foxUrl, skelUrl, mageUrl, knightUrl, barbarianUrl].map((u) => loader.loadAsync(u)))
@@ -324,16 +327,134 @@ function clockLabel(t: number) {
   return 'Dusk'
 }
 
+function drawBig() { map.drawFull(big, player.pos.x, player.pos.z, player.facing, placesSys.found, pins.list, picked?.kind === 'pin' ? picked.id : '') }
 function setMap(open: boolean) {
   bigmap.classList.toggle('open', open)
+  closePop()
   if (open) {
-    map.drawFull(big, player.pos.x, player.pos.z, player.facing, placesSys.found)
+    drawBig()
     $('mapNote').textContent = `${Math.round(map.exploredShare() * 100)}% explored`
   }
 }
 $('mapBtn').addEventListener('click', () => setMap(true))
 mini.addEventListener('click', () => setMap(true))
 bigmap.addEventListener('click', (e) => { if (e.target === bigmap || (e.target as HTMLElement).classList.contains('close')) setMap(false) })
+
+// ---- travel: tap a found place or one of your pins on the big map ----------------
+
+type Pick = { kind: 'place' | 'pin' | 'land'; id: string; x: number; z: number }
+let picked: Pick | null = null
+const pop = $('mapPop'), pinName = $<HTMLInputElement>('pinName')
+function closePop() { pop.hidden = true; picked = null }
+/** Map canvas pixels (0..1024) to the island, and back. */
+
+const toWorld = (c: number) => (c / big.width) * SIZE - HALF
+const toCanvas = (w: number) => ((w + HALF) / SIZE) * big.width
+function travelTargets() {
+  const t: Pick[] = []
+  for (const p of [...places, CAVE]) if (placesSys.found.has(p.id)) t.push({ kind: 'place', id: p.id, x: p.x, z: p.z })
+  for (const p of pins.list) t.push({ kind: 'pin', id: p.id, x: p.x, z: p.z })
+  return t
+}
+function pickAt(cx: number, cy: number): Pick {
+  // a forgiving reach, so a fingertip on a phone finds the star
+  const reach = 18 * (big.width / big.clientWidth)
+  let best: Pick | null = null, bestD = reach
+  for (const t of travelTargets()) {
+    // a flag is tapped by its cloth as much as by its foot
+    const ty = toCanvas(t.z) - (t.kind === 'pin' ? 10 : 0)
+    const d = Math.hypot(toCanvas(t.x) - cx, ty - cy)
+    if (d < bestD) { bestD = d; best = t }
+  }
+  return best ?? { kind: 'land', id: '', x: toWorld(cx), z: toWorld(cy) }
+}
+function showPop(p: Pick, cssX: number, cssY: number) {
+  picked = p
+  const goBtn = $('popGo'), pinBtn = $('popPin'), rmBtn = $('popRemove')
+  goBtn.hidden = pinBtn.hidden = rmBtn.hidden = pinName.hidden = true
+  const title = $('popTitle'), text = $('popText')
+  if (p.kind === 'place') {
+    const pl = [...places, CAVE].find((q) => q.id === p.id)!
+    title.textContent = pl.name
+    text.textContent = pl.id === CAVE.id ? 'You will step out in front of the cave mouth.' : 'You will arrive a few steps away, looking at it.'
+    goBtn.hidden = false
+  } else if (p.kind === 'pin') {
+    title.textContent = pins.list.find((q) => q.id === p.id)!.name
+    text.textContent = 'Your pin.'
+    goBtn.hidden = rmBtn.hidden = false
+  } else if (heightAt(p.x, p.z) < 0.3) {
+    title.textContent = 'Open sea'
+    text.textContent = 'Pins go on land.'
+  } else if (!map.exploredAt(p.x, p.z)) {
+    title.textContent = 'Not explored yet'
+    text.textContent = 'Walk there first. Pins go on land you have seen.'
+  } else if (pins.list.length >= MAX_PINS) {
+    title.textContent = 'Your map is full'
+    text.textContent = `You can keep ${MAX_PINS} pins. Remove one to add another.`
+  } else {
+    title.textContent = 'Place a pin'
+    text.textContent = 'Give it a name, or keep the one offered.'
+    pinName.value = `Pin ${pins.list.length + 1}`
+    pinName.hidden = pinBtn.hidden = false
+  }
+  pop.hidden = false
+  // next to the tap, kept inside the map frame
+  const frame = pop.parentElement!, fw = frame.clientWidth, fh = frame.clientHeight
+  const pw = pop.offsetWidth, ph = pop.offsetHeight
+  let left = cssX + 16, top = cssY - ph / 2
+  if (left + pw > fw - 8) left = cssX - pw - 16
+  left = Math.max(8, Math.min(fw - pw - 8, left))
+  top = Math.max(8, Math.min(fh - ph - 8, top))
+  pop.style.left = left + 'px'
+  pop.style.top = top + 'px'
+  drawBig()
+  if (!pinName.hidden && !isTouch) { pinName.focus(); pinName.select() }
+}
+big.addEventListener('click', (e) => {
+  const r = big.getBoundingClientRect(), fr = pop.parentElement!.getBoundingClientRect()
+  const cx = ((e.clientX - r.left) / r.width) * big.width, cy = ((e.clientY - r.top) / r.height) * big.height
+  showPop(pickAt(cx, cy), e.clientX - fr.left, e.clientY - fr.top)
+})
+$('popClose').addEventListener('click', () => { closePop(); drawBig() })
+function addPin() {
+  if (picked?.kind !== 'land') return
+  const pin = pins.add(picked.x, picked.z, pinName.value)
+  closePop()
+  drawBig()
+  if (pin) showToast('Pin placed', `"${pin.name}" is on your map. Tap it to travel there.`, 3)
+}
+$('popPin').addEventListener('click', addPin)
+pinName.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPin() })
+$('popRemove').addEventListener('click', () => {
+  if (picked?.kind === 'pin') pins.remove(picked.id)
+  closePop()
+  drawBig()
+})
+$('popGo').addEventListener('click', () => { if (picked) travelTo(picked) })
+
+const warpEl = $('warp')
+let travelling = false
+function travelTo(t: { kind: string; id: string; x: number; z: number }) {
+  if (travelling || finale.active || !started) return
+  travelling = true
+  moving = true // the cave doors wait until you have landed
+  setMap(false)
+  audio.start()
+  audio.warp()
+  warpEl.classList.add('on')
+  setTimeout(() => {
+    const spot = t.kind === 'place' ? SPOTS[t.id] : { x: t.x, z: t.z, yaw: player.cam.yaw }
+    memories.stop()
+    player.teleport(spot.x, spot.z, spot.yaw) // also steps you out of the cave room
+    player.cam.dist = Math.max(player.cam.dist, 5.5)
+    map.reveal(spot.x, spot.z)
+    beacon.show(spot.x, heightAt(spot.x, spot.z), spot.z)
+    warpEl.classList.remove('on')
+    setTimeout(() => { travelling = false; moving = false }, 500)
+    // leaving the cave by travel counts as walking out: the story still comes together
+    if (finalePending) { finalePending = false; setTimeout(startFinale, 1600) }
+  }, 650)
+}
 $('credits').addEventListener('click', () => $('creditsPanel').classList.add('open'))
 $('creditsClose').addEventListener('click', () => $('creditsPanel').classList.remove('open'))
 const help = $('help'), helpBtn = $('helpBtn')
@@ -351,6 +472,7 @@ let confirmTimer = 0
 function newGame() {
   placesSys.reset()
   map.resetFog()
+  pins.clear()
   updateCounter()
   player.teleport(SPAWN.x, SPAWN.z)
   time = 0.3
@@ -443,6 +565,7 @@ function frame() {
     caveRoom.update(dt, elapsed, light.horizon, night)
   }
   caveDoors()
+  beacon.update(dt)
 
   sea.uniforms.uTime.value = elapsed
   sea.uniforms.uSunDir.value.copy(light.sunDir)
@@ -470,9 +593,9 @@ function frame() {
   miniT -= dt
   if (miniT < 0) {
     miniT = 0.1
-    map.drawMini(mini, player.pos.x, player.pos.z, player.facing, placesSys.found)
+    map.drawMini(mini, player.pos.x, player.pos.z, player.facing, placesSys.found, pins.list)
     clockEl.textContent = clockLabel(((time % 1) + 1) % 1)
-    if (bigmap.classList.contains('open')) map.drawFull(big, player.pos.x, player.pos.z, player.facing, placesSys.found)
+    if (bigmap.classList.contains('open')) drawBig()
   }
 
   renderer.render(scene, camera)
@@ -508,7 +631,7 @@ w.__wm = {
   map: (open: boolean) => setMap(open),
   help: (open: boolean) => setHelp(open),
   audio: () => audio.report(),
-  reset: () => { placesSys.reset(); map.resetFog(); updateCounter() },
+  reset: () => { placesSys.reset(); map.resetFog(); pins.clear(); updateCounter() },
   journal: (openIt: boolean) => setJournal(openIt),
   find: (id: string) => placesSys.markFound(id),
   journalPages: () => [...document.querySelectorAll('#pages article')].map((a) => ({ title: a.querySelector('h4')!.textContent, written: !a.classList.contains('blank') })),
@@ -524,6 +647,19 @@ w.__wm = {
   caveSpots: () => caveRoom.spots(),
   caveLocal: () => { const l = caveRoom.toLocal(player.pos.x, player.pos.z); return { x: +l.x.toFixed(2), z: +l.z.toFixed(2), eye: +(camera.position.y - player.pos.y).toFixed(2), floor: caveRoom.floor } },
   mouth: MOUTH,
+  pins: () => pins.list.map((p) => ({ ...p })),
+  spots: () => SPOTS,
+  travel: (id: string) => {
+    const pin = pins.list.find((p) => p.id === id)
+    const pl = [...places, CAVE].find((p) => p.id === id)
+    if (pin) travelTo({ kind: 'pin', ...pin })
+    else if (pl) travelTo({ kind: 'place', id, x: pl.x, z: pl.z })
+  },
+  // where a world point sits on the big map, in page pixels, so a test can click it
+  mapPoint: (x: number, z: number) => { const r = big.getBoundingClientRect(); return { x: r.left + (((x + HALF) / SIZE) * r.width), y: r.top + (((z + HALF) / SIZE) * r.height) } },
+  pop: () => ({ open: !pop.hidden, title: $('popTitle').textContent, go: !$('popGo').hidden, pin: !$('popPin').hidden, remove: !$('popRemove').hidden }),
+  beacon: () => beacon.on,
+  travelling: () => travelling,
   fallsAt: { x: +FALLS.footX.toFixed(1), z: +FALLS.footZ.toFixed(1), ux: FALLS.ux, uz: FALLS.uz },
   places: places.map((p) => ({ id: p.id, x: p.x, z: p.z })),
   herds: creatures.herds.map((h) => ({ x: h.x, z: h.y })),

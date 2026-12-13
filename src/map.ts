@@ -2,6 +2,7 @@
 // then covered with parchment where you have not walked yet.
 import { HALF, SIZE, heightAt, biomeAt, places, CAVE, type Biome, type Place } from './terrain'
 import { mulberry32 } from './noise'
+import type { Pin } from './travel'
 
 const PX = 512
 const FOG = 128
@@ -139,6 +140,25 @@ export function createMap() {
     }
   }
 
+  /** Your own pins: a small red flag each, with its name on the big map. The chosen one is drawn gold. */
+  function drawPins(ctx: CanvasRenderingContext2D, scale: number, ox: number, oy: number, pins: readonly Pin[], labels: boolean, selected: string) {
+    const P = (w: number) => toPx(w) * scale
+    const k = Math.max(scale, 0.8)
+    for (const pin of pins) {
+      const x = P(pin.x) - ox, y = P(pin.z) - oy
+      drawFlag(ctx, x, y, 11 * k, pin.id === selected)
+      if (!labels) continue
+      ctx.font = `italic ${Math.round(12 * Math.max(scale, 1))}px Georgia, serif`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.lineWidth = 4
+      ctx.strokeStyle = 'rgba(250, 240, 220, 0.9)'
+      ctx.strokeText(pin.name, x + 9 * k, y - 7 * k)
+      ctx.fillStyle = '#3a2418'
+      ctx.fillText(pin.name, x + 9 * k, y - 7 * k)
+    }
+  }
+
   function drawPlayer(ctx: CanvasRenderingContext2D, x: number, y: number, facing: number, size: number) {
     ctx.save()
     ctx.translate(x, y)
@@ -159,7 +179,7 @@ export function createMap() {
   }
 
   /** Small north-up map around the player, drawn into a round canvas. */
-  function drawMini(canvas: HTMLCanvasElement, px: number, pz: number, facing: number, found: Set<string>) {
+  function drawMini(canvas: HTMLCanvasElement, px: number, pz: number, facing: number, found: Set<string>, pins: readonly Pin[] = []) {
     updateFog()
     const ctx = canvas.getContext('2d')!
     const W = canvas.width
@@ -178,12 +198,13 @@ export function createMap() {
     ctx.drawImage(base, -ox, -oy, PX * scale, PX * scale)
     ctx.drawImage(fog, -ox, -oy, PX * scale, PX * scale)
     drawMarkers(ctx, scale, ox, oy, found, false)
+    drawPins(ctx, scale, ox, oy, pins, false, '')
     drawPlayer(ctx, W / 2, W / 2, facing, W * 0.06)
     ctx.restore()
   }
 
   /** The whole island, for the big map. */
-  function drawFull(canvas: HTMLCanvasElement, px: number, pz: number, facing: number, found: Set<string>) {
+  function drawFull(canvas: HTMLCanvasElement, px: number, pz: number, facing: number, found: Set<string>, pins: readonly Pin[] = [], selected = '') {
     updateFog()
     const ctx = canvas.getContext('2d')!
     const W = canvas.width
@@ -194,6 +215,7 @@ export function createMap() {
     ctx.drawImage(base, 0, 0, W, W)
     ctx.drawImage(fog, 0, 0, W, W)
     drawMarkers(ctx, scale, 0, 0, found, true)
+    drawPins(ctx, scale, 0, 0, pins, true, selected)
     drawPlayer(ctx, toPx(px) * scale, toPx(pz) * scale, facing, 11 * Math.max(scale, 1))
     // compass rose
     ctx.save()
@@ -217,7 +239,30 @@ export function createMap() {
   /** Which rumour circles the map would draw for this set of found places. */
   const rumoursShown = (found: Set<string>) => rumours.filter((r) => !found.has(r.id) && (r.id !== CAVE.id || places.every((p) => found.has(p.id)))).map((r) => r.id)
 
-  return { reveal, save, drawMini, drawFull, exploredShare, resetFog, rumoursShown }
+  /** Has the traveller walked near (x, z)? Pins only go on land you have seen. */
+  function exploredAt(x: number, z: number) {
+    const i = Math.floor(((x + HALF) / SIZE) * FOG), j = Math.floor(((z + HALF) / SIZE) * FOG)
+    if (i < 0 || j < 0 || i >= FOG || j >= FOG) return false
+    return explored[j * FOG + i] > 128
+  }
+
+  return { reveal, save, drawMini, drawFull, exploredShare, resetFog, rumoursShown, exploredAt }
+}
+
+function drawFlag(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, selected: boolean) {
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = '#3a2418'
+  ctx.lineWidth = Math.max(1.5, h * 0.14)
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - h * 1.25); ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(x, y - h * 1.25); ctx.lineTo(x + h * 0.8, y - h * 0.98); ctx.lineTo(x, y - h * 0.7)
+  ctx.closePath()
+  ctx.fillStyle = selected ? '#e8a020' : '#c0392b'
+  ctx.lineWidth = 1.2
+  ctx.fill(); ctx.stroke()
+  ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, h * 0.16), 0, Math.PI * 2); ctx.fillStyle = '#3a2418'; ctx.fill()
+  ctx.restore()
 }
 
 function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {

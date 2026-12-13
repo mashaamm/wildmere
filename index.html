@@ -55,6 +55,18 @@
   #bigmap h3 { margin: 0 34px 8px 0; font-size: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   #bigmap h3 small { font-size: 13px; font-weight: normal; opacity: 0.75; }
   #bigmap .close { position: absolute; top: 8px; right: 10px; background: none; border: 0; font-size: 26px; color: var(--ink); line-height: 1; }
+  #bigmap .hint { margin: 8px 0 0; font-size: 13px; opacity: 0.75; text-align: center; }
+  #bigCanvas { cursor: crosshair; }
+  #mapPop { position: absolute; z-index: 2; width: 230px; background: #fffaf0; color: var(--ink); border: 1px solid rgba(90, 50, 20, 0.35); border-radius: 10px; box-shadow: 0 6px 24px rgba(40, 20, 0, 0.35); padding: 12px 14px; -webkit-user-select: text; user-select: text; }
+  #mapPop h4 { margin: 0 22px 4px 0; font-size: 16px; color: #6a3a14; }
+  #mapPop p { margin: 0 0 8px; font-size: 13px; line-height: 1.4; opacity: 0.85; }
+  #mapPop input { width: 100%; font: inherit; font-size: 16px; padding: 6px 9px; margin-bottom: 8px; border: 1px solid rgba(90, 50, 20, 0.35); border-radius: 6px; background: #fff; color: var(--ink); }
+  #mapPop .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  #mapPop .row button { padding: 8px 14px; font-size: 14px; border-radius: 999px; border: 1px solid rgba(90, 50, 20, 0.35); background: transparent; color: var(--ink); }
+  #mapPop .row button.main { background: var(--accent); border-color: var(--accent); color: #2a1808; font-weight: 600; }
+  #mapPop .x { position: absolute; top: 4px; right: 8px; background: none; border: 0; font-size: 20px; color: var(--ink); line-height: 1; padding: 2px 4px; }
+  #warp { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(circle at center, rgba(255, 250, 225, 1) 0%, rgba(255, 214, 140, 0.92) 35%, rgba(120, 170, 255, 0.85) 100%); transition: opacity 0.45s ease-in; }
+  #warp.on { opacity: 1; transition: opacity 0.38s ease-out; }
   #intro, #ending, #theEnd { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 26, 14, 0.35), rgba(30, 18, 8, 0.75)); }
   #intro .card, #ending .card, #theEnd .card { max-width: min(92vw, 480px); text-align: center; padding: 28px 30px; border-radius: 22px; }
   #intro h1, #ending h1, #theEnd h1 { font-size: 52px; margin: 0 0 4px; font-weight: 500; letter-spacing: 0.04em; color: #ffe8b8; }
@@ -140,6 +152,8 @@
     <dt>drag the mouse</dt><dd>Look around</dd>
     <dt>scroll</dt><dd>Zoom in and out</dd>
     <dt><kbd>M</kbd></dt><dd>Open or close the map</dd>
+    <dt>click a star or flag on the map</dt><dd>Travel there</dd>
+    <dt>click walked land on the map</dt><dd>Place a pin</dd>
     <dt><kbd>J</kbd></dt><dd>Open the journal</dd>
     <dt><kbd>T</kbd></dt><dd>Skip ahead in time</dd>
     <dt><kbd>N</kbd></dt><dd>Sound on or off</dd>
@@ -151,6 +165,8 @@
     <dt>Jump button</dt><dd>Jump</dd>
     <dt>drag with a finger</dt><dd>Look around</dd>
     <dt>Map button or the round map</dt><dd>Open the map</dd>
+    <dt>tap a star or flag on the map</dt><dd>Travel there</dd>
+    <dt>tap walked land on the map</dt><dd>Place a pin</dd>
     <dt>Journal button</dt><dd>Read the story so far</dd>
     <dt>Sound button</dt><dd>Sound on or off</dd>
   </dl>
@@ -182,8 +198,21 @@
     <button class="close" aria-label="Close map">&times;</button>
     <h3>Wildmere <small id="mapNote"></small></h3>
     <canvas id="bigCanvas" width="1024" height="1024"></canvas>
+    <p class="hint" id="mapHint">Tap a gold star or a flag to travel there. Tap land you have walked to pin it.</p>
+    <div id="mapPop" role="group" aria-labelledby="popTitle" hidden>
+      <button class="x" id="popClose" aria-label="Close">&times;</button>
+      <h4 id="popTitle"></h4>
+      <p id="popText"></p>
+      <input id="pinName" maxlength="24" placeholder="Name this pin" aria-label="Pin name" hidden />
+      <div class="row">
+        <button class="main" id="popGo">Travel here</button>
+        <button class="main" id="popPin">Add pin</button>
+        <button id="popRemove">Remove pin</button>
+      </div>
+    </div>
   </div>
 </div>
+<div id="warp"></div>
 
 <div id="touch">
   <div id="joy" class="pill"><div id="knob"></div></div>

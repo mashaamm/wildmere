@@ -218,6 +218,16 @@ export function createAudio() {
 
   function jump() { burst(0.12, 'bandpass', 900, 0.06, 1) }
 
+  /** Travel: a rising shimmer as you go, a soft bell as you land. */
+  function warp() {
+    if (!ctx) return
+    tone(220, 0.9, 'sine', 0.16, master, 0, 880)
+    tone(330, 0.9, 'triangle', 0.06, master, 0.05, 1320)
+    burst(0.9, 'bandpass', 3200, 0.07, 2)
+    ;[1046.5, 1318.5, 1568].forEach((f, i) => tone(f, 1.4, 'triangle', 0.07, master, 0.75 + i * 0.07))
+    tone(392, 1.8, 'sine', 0.08, master, 0.75)
+  }
+
   // ---- the story: voices, rain and thunder -------------------------------------------
 
   // vowel formants (Hz): a, e, i, o, u
@@ -290,7 +300,7 @@ export function createAudio() {
   }
 
   return {
-    start, update, chime, thud, jump, rumble, setMuted, murmur, setStorm, thunder, crash, bus,
+    start, update, chime, thud, jump, warp, rumble, setMuted, murmur, setStorm, thunder, crash, bus,
     get muted() { return muted },
     report: () => ({
       running: ctx?.state === 'running',
