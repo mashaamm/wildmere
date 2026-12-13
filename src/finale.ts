@@ -114,7 +114,14 @@ export function createFinale(camera: THREE.PerspectiveCamera, home: () => Pose, 
     t += dt
     if (!arrived && t >= s.fly - LEAD) { arrived = true; hooks.onArrive(s.id) }
     // the page shows in full at first, then only its title, so the talk has room
-    if (t >= s.fly && s.caption) hooks.onCaption(t < s.fly + 6.5 || !s.id.startsWith('act:') ? s.caption : { title: s.caption.title, text: '' })
+    // an act's page shows from the start of the flight there, when there is nothing else to watch, and stays
+    // long enough to read slowly (about 3.5 words a second), then shrinks to its title so the talk has room
+    if (s.caption) {
+      const isAct = s.id.startsWith('act:')
+      const readFor = Math.max(s.fly + 8, 1.5 + s.caption.text.split(/\s+/).length / 3.5)
+      if (isAct && t >= 0.4) hooks.onCaption(t < readFor ? s.caption : { title: s.caption.title, text: '' })
+      else if (!isAct && t >= s.fly) hooks.onCaption(s.caption)
+    }
     const k = THREE.MathUtils.smootherstep(t, 0, s.fly)
     s.pose(Math.max(0, t - s.fly), goal)
     // fly in an arc: high in the middle of the journey, unless it is a short hop
