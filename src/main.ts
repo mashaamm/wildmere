@@ -15,6 +15,8 @@ import { places, heightAt, SPAWN, CAVE, FALLS, MOUTH } from './terrain'
 import { createAudio } from './audio'
 import { createFalls } from './falls'
 import { createCaveRoom } from './cave'
+import { createMemories, placeFrame, mouthFrame, type Frame } from './memories'
+import { createFinale } from './finale'
 import { PAGES } from './story'
 
 const DAY_SECONDS = 480 // one full day and night
@@ -51,6 +53,8 @@ const map = createMap()
 
 const loader = new GLTFLoader()
 const [rogue, fox, skel] = await Promise.all([rogueUrl, foxUrl, skelUrl].map((u) => loader.loadAsync(u)))
+// the memories measure the models before the player and the creatures rescale them
+const memories = createMemories(scene, rogue, skel)
 const player = createPlayer(rogue, camera)
 scene.add(player.root)
 const creatures = createCreatures(scene, fox, skel)
@@ -111,6 +115,7 @@ function enterCave() {
     const e = caveRoom.entry()
     player.enterRoom(caveRoom, e.x, e.z, e.yaw)
     if (!placesSys.found.has(CAVE.id)) placesSys.markFound(CAVE.id)
+    playMemory('cave')
   })
 }
 function leaveCave() {
@@ -118,7 +123,8 @@ function leaveCave() {
     // out in front of the mouth, facing away from the cliff, far enough that the camera behind stays clear of the rock
     player.teleport(MOUTH.x + MOUTH.outX * 9.5, MOUTH.z + MOUTH.outZ * 9.5, Math.atan2(MOUTH.outX, MOUTH.outZ) + Math.PI)
     player.cam.dist = 5.5
-    if (finalePending) { finalePending = false; setTimeout(() => { $('finale').hidden = false }, 900) }
+    memories.stop()
+    if (finalePending) { finalePending = false; setTimeout(startFinale, 900) }
   })
 }
 function caveDoors() {
@@ -126,6 +132,79 @@ function caveDoors() {
   if (player.inRoom) { if (caveRoom.atExit(player.pos.x, player.pos.z)) leaveCave() }
   else if (placesSys.unlocked() && Math.hypot(player.pos.x - MOUTH.x, player.pos.z - MOUTH.z) < 2.6) enterCave()
 }
+
+// ---- memories: ghosts act out each page where it happened ---------------------
+
+function frameFor(id: string): Frame {
+  if (id === 'cave') return { toWorld: caveRoom.toWorld, yaw: caveRoom.yaw, floor: () => caveRoom.floor }
+  if (id === 'caveOutside') return mouthFrame
+  const p = places.find((q) => q.id === id)!
+  return placeFrame(p, p.id === 'temple' ? p.y + 0.2 : -Infinity) // the temple ghosts kneel on its platform
+}
+let memoryAt: string | null = null
+function playMemory(id: string) { memoryAt = id; memories.play(id, frameFor(id)) }
+// a memory plays again when you come back to a place after leaving it
+const armed = new Map(places.map((p) => [p.id, true]))
+function memoryTriggers() {
+  if (finale.active || player.inRoom) return
+  for (const p of places) {
+    if (!placesSys.found.has(p.id)) continue
+    const d = Math.hypot(player.pos.x - p.x, player.pos.z - p.z)
+    if (d > p.range * 2.2) armed.set(p.id, true)
+    else if (d < p.range && armed.get(p.id) && !memories.active) { armed.set(p.id, false); playMemory(p.id) }
+  }
+  // walk far away and the memory fades with you
+  const p = places.find((q) => q.id === memoryAt)
+  if (memories.active && p && Math.hypot(player.pos.x - p.x, player.pos.z - p.z) > 150) memories.stop()
+}
+
+// ---- the finale: the whole story, place by place -------------------------------
+
+const COMPLETE = 'wildmere.complete.v1'
+const captionEl = $('caption')
+let captionTitle = ''
+const home = () => {
+  // the usual camera behind the traveller
+  const c = player.cam, head = player.pos.y + 1.5
+  return {
+    pos: new THREE.Vector3(player.pos.x + Math.sin(c.yaw) * Math.cos(c.pitch) * c.dist, head + Math.sin(c.pitch) * c.dist, player.pos.z + Math.cos(c.yaw) * Math.cos(c.pitch) * c.dist),
+    target: new THREE.Vector3(player.pos.x, head, player.pos.z),
+  }
+}
+const finale = createFinale(camera, home, {
+  onArrive(id) {
+    if (id === 'over' || id === 'end' || id === 'home') { memories.stop(); return }
+    audio.chime()
+    playMemory(id)
+  },
+  onCaption(c) {
+    const title = c ? c.title : ''
+    if (title === captionTitle) return
+    captionTitle = title
+    if (!c) { captionEl.classList.remove('show'); return }
+    captionEl.querySelector('h2')!.textContent = c.title
+    captionEl.querySelector('p')!.textContent = c.text
+    captionEl.classList.add('show')
+  },
+  onEnd() {
+    memories.stop()
+    document.body.classList.remove('cinematic')
+    localStorage.setItem(COMPLETE, '1')
+    $('theEnd').hidden = false
+  },
+})
+let finaleTime = 0 // the time of day to go back to afterwards
+function startFinale() {
+  setJournal(false); setMap(false); setHelp(false)
+  $('ending').hidden = true
+  finaleTime = time
+  time = 0.68 // warm late afternoon light for the whole story
+  document.body.classList.add('cinematic')
+  finale.start()
+}
+$('skip').addEventListener('click', () => finale.skip())
+$('theEndClose').addEventListener('click', () => { $('theEnd').hidden = true; time = finaleTime })
+$('replay').addEventListener('click', startFinale)
 
 // ---- journal: one story page per found place, in story order ------------------
 
@@ -135,6 +214,7 @@ function renderJournal() {
   const open = placesSys.unlocked()
   const pages = PAGES.filter((p) => p.id !== CAVE.id || open)
   const have = pages.filter((p) => placesSys.found.has(p.id)).length
+  $('replay').hidden = localStorage.getItem(COMPLETE) !== '1'
   $('journalNote').textContent = have ? `${have} of ${pages.length} pages written` : 'The pages are blank. Find a hidden place to fill one.'
   $('pages').innerHTML = ''
   pages.forEach((p, i) => {
@@ -177,14 +257,15 @@ placesSys.onFound = (p) => {
   unread.add(p.id)
   journalBtn.classList.add('fresh')
   if (p.id === CAVE.id) {
-    // first look around inside; the closing card waits until you walk back out
-    $('finaleText').textContent = PAGES.find((pg) => pg.id === CAVE.id)!.text
+    // first look around inside; the whole story plays when you walk back out
     finalePending = true
     showToast(p.name, 'Maren\'s lantern is still lit. Look around, and read what she wrote on the back wall.', 6)
     return
   }
   const n = placesSys.sixFound()
   showToast(p.name, `${p.blurb} A new page is in your journal. (${n} of ${places.length})`)
+  armed.set(p.id, false)
+  playMemory(p.id)
   if (n === places.length) setTimeout(() => { audio.rumble(); $('ending').hidden = false }, 3500)
 }
 
@@ -227,8 +308,12 @@ function newGame() {
   updateCounter()
   player.teleport(SPAWN.x, SPAWN.z)
   time = 0.3
+  if (finale.active) finale.skip()
+  memories.stop()
   $('ending').hidden = true
-  $('finale').hidden = true
+  $('theEnd').hidden = true
+  localStorage.removeItem(COMPLETE)
+  for (const p of places) armed.set(p.id, true)
   unread.clear()
   finalePending = false
   journalBtn.classList.remove('fresh')
@@ -251,11 +336,10 @@ newGameBtn.addEventListener('click', () => {
   }, 4000)
 })
 $('endingClose').addEventListener('click', () => { $('ending').hidden = true })
-$('finaleClose').addEventListener('click', () => { $('finale').hidden = true })
 
 setupInput(renderer.domElement, (code) => {
   if (code === 'KeyM') setMap(!bigmap.classList.contains('open'))
-  if (code === 'Escape') { setMap(false); setJournal(false) }
+  if (code === 'Escape') { setMap(false); setJournal(false); if (finale.active) finale.skip() }
   if (code === 'KeyJ') setJournal(journal.hidden === true)
   if (code === 'KeyT') timeBoost = 0.25 // jump ahead a quarter day, quickly
   if (code === 'KeyH') setHelp(help.hidden === true)
@@ -285,12 +369,18 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 1 / 20)
   elapsed += dt
   if (timeBoost > 0) { const s = Math.min(timeBoost, dt * 0.25); time += s; timeBoost -= s }
-  time += dt / DAY_SECONDS
+  if (!finale.active) time += dt / DAY_SECONDS
 
   pollInput()
-  if (!started) { input.moveX = 0; input.moveZ = 0 }
+  if (!started || finale.active) { input.moveX = 0; input.moveZ = 0; input.jump = false; input.lookDX = 0; input.lookDY = 0 }
   player.update(dt)
-  const light = sky.update(time, player.pos, elapsed)
+  finale.update(dt) // while it runs, it moves the camera after the player has
+  const light = sky.update(time, finale.active ? finale.focus : player.pos, elapsed)
+  // high over the island the haze has to thin out, or the overview is all fog
+  const fog = scene.fog as THREE.Fog
+  const lift = finale.active ? Math.max(0, camera.position.y - 60) : 0
+  fog.near = 90 + lift * 0.6
+  fog.far = 620 + lift * 1.5 // enough to see the island, while the far edge of the sea fades out
   const night = light.night
   if (player.inRoom) {
     // under rock: no sun or sky light, only the lantern, the crystals and the opening
@@ -310,7 +400,7 @@ function frame() {
   windUniforms.uTime.value = elapsed
 
   creatures.update(dt, elapsed, player.pos, night, (from) => {
-    if (player.hit(from)) audio.thud(), showToast('Ouch!', 'The dead do not like visitors. Come back by day.', 2.5)
+    if (!finale.active && player.hit(from)) audio.thud(), showToast('Ouch!', 'The dead do not like visitors. Come back by day.', 2.5)
   })
   let skNear = 0
   for (const s of creatures.skels) if (s.obj.visible) skNear = Math.max(skNear, 1 - Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) / 25)
@@ -318,6 +408,8 @@ function frame() {
   audio.update(dt, { x: player.pos.x, z: player.pos.z, y: player.pos.y, speed: player.speed, grounded: player.grounded, night, skeletonNear: skNear, falls: fallsNear, indoors: player.inRoom })
   falls.update(dt, elapsed, placesSys.unlocked(), night)
   placesSys.update(player.pos.x, player.pos.z, night, elapsed)
+  memoryTriggers()
+  memories.update(dt, elapsed)
   map.reveal(player.pos.x, player.pos.z)
   map.save(elapsed)
 
@@ -366,6 +458,10 @@ w.__wm = {
   journal: (openIt: boolean) => setJournal(openIt),
   find: (id: string) => placesSys.markFound(id),
   journalPages: () => [...document.querySelectorAll('#pages article')].map((a) => ({ title: a.querySelector('h4')!.textContent, written: !a.classList.contains('blank') })),
+  memory: () => memories.report(),
+  finale: () => ({ ...finale.report(), caption: captionTitle, theEnd: !$('theEnd').hidden, complete: localStorage.getItem(COMPLETE) === '1', cinematic: document.body.classList.contains('cinematic') }),
+  playFinale: () => startFinale(),
+  skipFinale: () => finale.skip(),
   cave: () => ({ inside: player.inRoom, id: CAVE.id, x: +CAVE.x.toFixed(1), z: +CAVE.z.toFixed(1), unlocked: placesSys.unlocked(), found: placesSys.found.has(CAVE.id), onMap: map.rumoursShown(placesSys.found).includes(CAVE.id), ...falls.report() }),
   caveSpots: () => caveRoom.spots(),
   caveLocal: () => { const l = caveRoom.toLocal(player.pos.x, player.pos.z); return { x: +l.x.toFixed(2), z: +l.z.toFixed(2), eye: +(camera.position.y - player.pos.y).toFixed(2), floor: caveRoom.floor } },

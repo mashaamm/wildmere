@@ -182,7 +182,8 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await wait(page, 900)
   r.caveAfterVisit = await page.evaluate('window.__wm.cave()') as Cave
   r.inCave = await page.evaluate('window.__wm.caveLocal()')
-  r.finaleWhileInside = await page.isVisible('#finale')
+  r.finaleWhileInside = ((await page.evaluate('window.__wm.finale()')) as { active: boolean }).active
+  r.caveMemory = await page.evaluate('window.__wm.memory()')
   const cs = (await page.evaluate("window.__wm.caveSpots()")) as Record<string, { x: number; z: number }>
   await wm(page, `face(${cs.writing.x}, ${cs.writing.z}, 0)`); await wait(page, 600)
   await page.screenshot({ path: `${out}/desktop-16a-cave-inside.png` })
@@ -199,11 +200,22 @@ async function open(name: string, viewport: { width: number; height: number }, t
   await wait(page, 1800)
   const so = await state(page)
   r.afterExit = { inside: await inside(), feetOnGround: Math.abs(so.player.y - so.player.ground) < 0.05, camAbovePlayer: +(so.camera.y - so.player.y).toFixed(2) }
-  r.finaleVisible = await page.isVisible('#finale')
-  r.finaleText = await page.textContent('#finaleText')
-  r.counterAfterCave = await page.textContent('#counter')
+  // walking out the first time starts the finale; the full run is checked in scripts/finale.ts
+  type Fin = { active: boolean; id: string | null; caption: string; theEnd: boolean; complete: boolean; cinematic: boolean }
+  const fin = () => page.evaluate('window.__wm.finale()') as Promise<Fin>
+  r.finaleStarted = await fin()
+  const pf = (await state(page)).player
+  await wait(page, 9000)
+  r.finaleAfter9s = { ...(await fin()), memory: await page.evaluate('window.__wm.memory()') }
+  await page.keyboard.down('KeyW'); await wait(page, 1000); await page.keyboard.up('KeyW')
+  const pf2 = (await state(page)).player
+  r.movedDuringFinale = +Math.hypot(pf2.x - pf.x, pf2.z - pf.z).toFixed(2)
   await page.screenshot({ path: `${out}/desktop-16-finale.png` })
-  await page.click('#finaleClose')
+  await page.click('#skip'); await wait(page, 500)
+  r.afterSkip = await fin()
+  r.counterAfterCave = await page.textContent('#counter')
+  await page.screenshot({ path: `${out}/desktop-16c-the-end.png` })
+  await page.click('#theEndClose')
   await wm(page, 'journal(true)'); await wait(page, 200)
   r.journalAll = ((await page.evaluate('window.__wm.journalPages()')) as { written: boolean }[]).filter((p) => p.written).length
   await wm(page, 'journal(false)')
@@ -212,6 +224,14 @@ async function open(name: string, viewport: { width: number; height: number }, t
   r.foundAfterReload = (await state(page)).found.length
   r.counterText = await page.textContent('#counter')
   await wm(page, 'start()')
+  r.completeAfterReload = (await fin()).complete
+  await page.keyboard.press('KeyJ'); await wait(page, 300)
+  r.replayButton = await page.isVisible('#replay')
+  await page.click('#replay'); await wait(page, 600)
+  r.replayStarts = (await fin()).active
+  await page.keyboard.press('Escape'); await wait(page, 400)
+  r.escapeSkips = !(await fin()).active
+  await page.click('#theEndClose')
   await page.keyboard.press('KeyH'); await wait(page, 200)
   await page.click('#newGame'); await wait(page, 200)
   r.newGameAsksFirst = (await state(page)).found.length === 7 && (await page.textContent('#newGame'))!.includes('again')
@@ -220,6 +240,7 @@ async function open(name: string, viewport: { width: number; height: number }, t
   const ng = await state(page)
   r.newGameReset = { found: ng.found.length, explored: ng.explored, counter: await page.textContent('#counter'), atSpawn: Math.hypot(ng.player.x + 20, ng.player.z - 200) < 1 }
   r.caveAfterNewGame = await page.evaluate('window.__wm.cave()')
+  r.completeAfterNewGame = (await fin()).complete
   // credits
   await page.click('#credits')
   r.credits = await page.textContent('#creditsPanel .card ul')

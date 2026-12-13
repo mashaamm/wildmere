@@ -20,6 +20,18 @@
   #counter b { color: var(--accent); }
   #mini { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 150px; height: 150px; border-radius: 50%; border: 3px solid rgba(255, 240, 210, 0.75); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); z-index: 5; cursor: pointer; }
   #mapBtn { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 158px); right: 12px; z-index: 5; padding: 6px 14px; font-size: 14px; }
+  /* the finale: letterbox bars, a caption, and a way to skip */
+  .bar { position: fixed; left: 0; right: 0; height: 0; background: #0a0806; z-index: 6; transition: height 1s; }
+  .bar.top { top: 0; } .bar.bottom { bottom: 0; }
+  body.cinematic .bar { height: 9vh; }
+  body.cinematic #hud, body.cinematic #mini, body.cinematic #mapBtn, body.cinematic #credits, body.cinematic #touch, body.cinematic #toast { display: none; }
+  #caption { position: fixed; left: 50%; bottom: calc(9vh + 18px); transform: translateX(-50%); width: min(92vw, 640px); text-align: center; z-index: 7; opacity: 0; transition: opacity 0.8s; pointer-events: none; padding: 14px 22px; border-radius: 16px; background: rgba(30, 20, 10, 0.55); }
+  #caption.show { opacity: 1; }
+  #caption h2 { margin: 0 0 6px; font-size: 24px; color: #ffe2a0; font-weight: 600; }
+  #caption p { margin: 0; font-size: 16px; line-height: 1.5; }
+  #skip { position: fixed; top: calc(9vh + 12px); right: 14px; z-index: 7; padding: 7px 16px; font-size: 14px; display: none; }
+  body.cinematic #skip { display: block; }
+  #journal .replay { margin-top: 14px; padding: 9px 20px; border-radius: 999px; border: 0; background: var(--accent); color: #2a1808; font-weight: 600; font-size: 15px; }
   #fade { position: fixed; inset: 0; z-index: 7; background: #0a0806; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
   #fade.on { opacity: 1; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -10px); text-align: center; z-index: 6; opacity: 0; transition: opacity 0.5s, transform 0.5s; pointer-events: none; padding: 14px 26px; border-radius: 18px; max-width: min(90vw, 460px); }
@@ -33,10 +45,10 @@
   #bigmap h3 { margin: 0 34px 8px 0; font-size: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   #bigmap h3 small { font-size: 13px; font-weight: normal; opacity: 0.75; }
   #bigmap .close { position: absolute; top: 8px; right: 10px; background: none; border: 0; font-size: 26px; color: var(--ink); line-height: 1; }
-  #intro, #ending, #finale { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 26, 14, 0.35), rgba(30, 18, 8, 0.75)); }
-  #intro .card, #ending .card, #finale .card { max-width: min(92vw, 480px); text-align: center; padding: 28px 30px; border-radius: 22px; }
-  #intro h1, #ending h1, #finale h1 { font-size: 52px; margin: 0 0 4px; font-weight: 500; letter-spacing: 0.04em; color: #ffe8b8; }
-  #intro p, #ending p, #finale p { font-size: 16px; line-height: 1.5; margin: 10px 0; }
+  #intro, #ending, #theEnd { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 26, 14, 0.35), rgba(30, 18, 8, 0.75)); }
+  #intro .card, #ending .card, #theEnd .card { max-width: min(92vw, 480px); text-align: center; padding: 28px 30px; border-radius: 22px; }
+  #intro h1, #ending h1, #theEnd h1 { font-size: 52px; margin: 0 0 4px; font-weight: 500; letter-spacing: 0.04em; color: #ffe8b8; }
+  #intro p, #ending p, #theEnd p { font-size: 16px; line-height: 1.5; margin: 10px 0; }
   .keys { font-size: 14px; opacity: 0.9; line-height: 1.7; }
   .keys kbd { font-family: inherit; background: rgba(255, 240, 210, 0.18); padding: 1px 7px; border-radius: 5px; border: 1px solid rgba(255, 240, 210, 0.3); }
   .go { margin-top: 14px; padding: 12px 34px; font-size: 18px; background: var(--accent); color: #2a1808; border: 0; border-radius: 999px; font-weight: 600; }
@@ -88,8 +100,9 @@
     .touch #credits { top: calc(max(12px, env(safe-area-inset-top)) + 158px); }
     #hud .pill { font-size: 13px; padding: 6px 11px; }
     #help { top: calc(max(12px, env(safe-area-inset-top)) + 196px); width: calc(100vw - 24px); font-size: 14px; }
-    #intro h1, #ending h1, #finale h1 { font-size: 40px; }
-    #finale h1 { font-size: 32px; }
+    #intro h1, #ending h1, #theEnd h1 { font-size: 40px; }
+    #caption h2 { font-size: 20px; }
+    #caption p { font-size: 14px; }
     #toast h2 { font-size: 21px; }
   }
 </style>
@@ -141,9 +154,13 @@
     <h3>The keeper's journal</h3>
     <p class="sub" id="journalNote"></p>
     <div id="pages"></div>
+    <button id="replay" class="replay" hidden>Watch the story again</button>
   </div>
 </div>
 
+<div class="bar top"></div><div class="bar bottom"></div>
+<div id="caption" aria-live="polite"><h2></h2><p></p></div>
+<button id="skip" class="pill">Skip</button>
 <div id="fade"></div>
 <div id="toast" class="pill"><h2></h2><p></p></div>
 
@@ -194,12 +211,12 @@
   </div>
 </div>
 
-<div id="finale" hidden>
+<div id="theEnd" hidden>
   <div class="card pill" style="border-radius:22px">
-    <h1>The Cave Behind the Falls</h1>
-    <p id="finaleText"></p>
-    <p>You found all seven. The island is yours to wander.</p>
-    <button class="go" id="finaleClose">Keep exploring</button>
+    <h1>The End</h1>
+    <p>The story of Wildmere is whole again. Maren kept the flame and the well for all her life.</p>
+    <p>Now the island is yours to keep alive.</p>
+    <button class="go" id="theEndClose">Keep exploring</button>
   </div>
 </div>
 

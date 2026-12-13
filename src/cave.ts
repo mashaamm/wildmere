@@ -196,6 +196,8 @@ export function createCaveRoom(scene: THREE.Scene) {
     /** Points of interest in world x, z, for the test script and for facing things. */
     spots: () => ({ lantern: toWorld(-1.85, -8.4), writing: toWorld(0.6, -9.8), crystals: toWorld(crystalSpot.x, crystalSpot.z), exit: toWorld(0, EXIT_Z), centre: toWorld(0, 0) }),
     toLocal,
+    toWorld,
+    yaw,
     update(dt: number, elapsed: number, horizon: THREE.Color, night: number) {
       streaks.offset.y += dt * 1.6
       // the opening shows the sky outside, darker at night
